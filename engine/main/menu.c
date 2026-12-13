@@ -1151,14 +1151,15 @@ void do_cheats_menu(void)
 }
 
 #ifdef D2D_SDL3
-// D2D on PC: the Android port's options (gamepad remap, stick sensitivity,
-// touch scaling, gyroscope, mission-pack folder picker) don't exist here, and
+// D2D: the Android port's options (its gamepad remap, stick sensitivity,
+// touch scaling, gyroscope, mission-pack folder picker) are left out, and
 // invert Y / auto-leveling mean nothing in top-down flight. Missions are
 // simply put next to d2d.exe.
 void do_options_menu()
 {
-	newmenu_item m[5];
+	newmenu_item m[6];
 	int i = 0;
+	extern void d2d_gamepad_menu(void);
 
 	do {
 		m[0].type = NM_TYPE_SLIDER; m[0].text=TXT_FX_VOLUME; m[0].value=Config_digi_volume; m[0].min_value=0; m[0].max_value=8;
@@ -1166,11 +1167,14 @@ void do_options_menu()
 		m[2].type = NM_TYPE_TEXT; m[2].text="";
 		m[3].type = NM_TYPE_SLIDER; m[3].text=TXT_BRIGHTNESS; m[3].value=gr_palette_get_gamma(); m[3].min_value=0; m[3].max_value=8;
 		m[4].type = NM_TYPE_MENU; m[4].text="Video Options";
+		m[5].type = NM_TYPE_MENU; m[5].text="Gamepad Buttons";
 
-		i = newmenu_do1( NULL, TXT_OPTIONS, 5, m, d2d_options_menuset, i );
+		i = newmenu_do1( NULL, TXT_OPTIONS, 6, m, d2d_options_menuset, i );
 
 		if (i == 4)
 			do_detail_level_menu_custom();
+		if (i == 5)
+			d2d_gamepad_menu();
 	} while( i>-1 );
 
 	if ( Config_midi_volume < 1 )

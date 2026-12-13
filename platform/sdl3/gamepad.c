@@ -1,12 +1,16 @@
 /*
- * D2D PC platform layer: gamepads (any controller SDL3 knows: Xbox,
+ * D2D platform layer: gamepads (any controller SDL3 knows: Xbox,
  * PlayStation, Switch Pro, most generic pads). Hot-plugging works.
  *
  * Buttons become the keyboard keys the game already understands, so menus,
  * the automap and the pause screen need nothing new. The sticks are read
  * directly by the top-down flight code (platform_gamepad_stick()).
  *
- *            in flight                    in menus
+ * In flight every button and trigger can be rebound (Options > Gamepad
+ * Buttons, two per action; saved in gamepad.txt next to the pilots).
+ * Defaults:
+ *
+ *            in flight                    in menus (fixed)
  *   L stick  move                         up / down / left / right
  *   R stick  aim                          -
  *   RT / LT  fire primary / secondary     -
@@ -22,6 +26,7 @@
 #include <SDL3/SDL.h>
 #include <stdbool.h>
 #include <math.h>
+#include <stdio.h>
 
 #include "platform.h"
 
@@ -33,7 +38,6 @@ extern void key_handler(unsigned char scancode, bool down);
 
 static SDL_Gamepad *pads[MAX_PADS];
 static unsigned char held_key[SDL_GAMEPAD_BUTTON_COUNT];	/* key each button pressed */
-static unsigned char trigger_key[2];
 static unsigned char stick_key[4];	/* left stick as arrows in menus: up, down, left, right */
 static int weapon_steps[2];
 static int wheel_from_pad;
@@ -42,6 +46,8 @@ static Uint64 last_pad_use, last_mouse_use;
 enum { K_ESC = 0x01, K_ENTER = 0x1C, K_TAB = 0x0F, K_CTRL = 0x1D, K_SPACE = 0x39,
 	   K_E = 0x12, K_Q = 0x10, K_F = 0x21, K_B = 0x30,
 	   K_UP = 0xC8, K_DOWN = 0xD0, K_LEFT = 0xCB, K_RIGHT = 0xCD };
+
+static void release_actions(void);
 
 static SDL_Gamepad *active_pad(void)
 {
@@ -69,50 +75,187 @@ static void release_all(void)
 	int i;
 	for (i = 0; i < SDL_GAMEPAD_BUTTON_COUNT; i++)
 		press(&held_key[i], 0);
-	press(&trigger_key[0], 0);
-	press(&trigger_key[1], 0);
 	for (i = 0; i < 4; i++)
 		press(&stick_key[i], 0);
+	release_actions();
+}
+
+static float axis(SDL_Gamepad *p, SDL_GamepadAxis a)
+{
+	return SDL_GetGamepadAxis(p, a) / 32767.0f;
+}
+
+/* ---- flight bindings ----------------------------------------------- */
+
+#define IN_LT	(SDL_GAMEPAD_BUTTON_COUNT + 0)	/* triggers count as inputs too */
+#define IN_RT	(SDL_GAMEPAD_BUTTON_COUNT + 1)
+#define IN_COUNT	(SDL_GAMEPAD_BUTTON_COUNT + 2)
+#define UNBOUND	(-1)
+
+enum { ACT_FIRE1, ACT_FIRE2, ACT_FLARE, ACT_BOMB, ACT_NEXT1, ACT_PREV1, ACT_NEXT2,
+	   ACT_UP, ACT_DOWN, ACT_ZOOMIN, ACT_ZOOMOUT, ACT_MAP, ACT_MENU, ACT_COUNT };
+
+static const struct {
+	const char *id, *label;
+	unsigned char key;		/* held while the input is, or 0: one step per press */
+	int def[2];
+} actions[ACT_COUNT] = {
+	{ "fire_primary",   "Fire primary",      K_CTRL,  { IN_RT, UNBOUND } },
+	{ "fire_secondary", "Fire secondary",    K_SPACE, { IN_LT, UNBOUND } },
+	{ "flare",          "Flare",             K_F,     { SDL_GAMEPAD_BUTTON_SOUTH, UNBOUND } },
+	{ "bomb",           "Drop bomb",         K_B,     { SDL_GAMEPAD_BUTTON_WEST, UNBOUND } },
+	{ "next_primary",   "Next primary",      0,       { SDL_GAMEPAD_BUTTON_NORTH, SDL_GAMEPAD_BUTTON_DPAD_RIGHT } },
+	{ "prev_primary",   "Previous primary",  0,       { SDL_GAMEPAD_BUTTON_DPAD_LEFT, UNBOUND } },
+	{ "next_secondary", "Next secondary",    0,       { SDL_GAMEPAD_BUTTON_EAST, UNBOUND } },
+	{ "lift_up",        "Lift up",           K_E,     { SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, UNBOUND } },
+	{ "lift_down",      "Lift down",         K_Q,     { SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, UNBOUND } },
+	{ "zoom_in",        "Zoom in",           0,       { SDL_GAMEPAD_BUTTON_DPAD_UP, UNBOUND } },
+	{ "zoom_out",       "Zoom out",          0,       { SDL_GAMEPAD_BUTTON_DPAD_DOWN, UNBOUND } },
+	{ "automap",        "Automap",           K_TAB,   { SDL_GAMEPAD_BUTTON_BACK, UNBOUND } },
+	{ "menu",           "Game menu",         K_ESC,   { SDL_GAMEPAD_BUTTON_START, UNBOUND } },
+};
+
+static int bind[ACT_COUNT][2];
+static bool binds_loaded;
+static unsigned char act_key[ACT_COUNT];	/* key each action is holding */
+static bool act_was[ACT_COUNT];
+static bool tapped[IN_COUNT];		/* pressed since the last update */
+static int capture = -2;		/* remap: -2 off, -1 waiting, else the input */
+
+static void binds_path(char *buf, size_t n)
+{
+	extern const char *Document_path;
+	snprintf(buf, n, "%s/gamepad.txt", Document_path ? Document_path : ".");
+}
+
+static void binds_default(void)
+{
+	int a;
+	for (a = 0; a < ACT_COUNT; a++) {
+		bind[a][0] = actions[a].def[0];
+		bind[a][1] = actions[a].def[1];
+	}
+}
+
+static void binds_load(void)
+{
+	char path[1100], line[128], id[64];
+	int a, b0, b1;
+	FILE *f;
+
+	binds_loaded = true;
+	binds_default();
+	binds_path(path, sizeof(path));
+	if (!(f = fopen(path, "r")))
+		return;
+	while (fgets(line, sizeof(line), f)) {
+		if (sscanf(line, "%63s %d %d", id, &b0, &b1) != 3)
+			continue;
+		for (a = 0; a < ACT_COUNT; a++) {
+			if (!SDL_strcmp(id, actions[a].id)) {
+				bind[a][0] = (b0 >= 0 && b0 < IN_COUNT) ? b0 : UNBOUND;
+				bind[a][1] = (b1 >= 0 && b1 < IN_COUNT) ? b1 : UNBOUND;
+			}
+		}
+	}
+	fclose(f);
+}
+
+static void binds_save(void)
+{
+	char path[1100];
+	int a;
+	FILE *f;
+
+	binds_path(path, sizeof(path));
+	if (!(f = fopen(path, "w"))) {
+		platform_log("can't write %s", path);
+		return;
+	}
+	fprintf(f, "# D2D gamepad buttons: action, two inputs (-1 none). Buttons are SDL\n"
+		"# gamepad button numbers; %d is the left trigger, %d the right.\n", IN_LT, IN_RT);
+	for (a = 0; a < ACT_COUNT; a++)
+		fprintf(f, "%s %d %d\n", actions[a].id, bind[a][0], bind[a][1]);
+	fclose(f);
+}
+
+static bool input_down(SDL_Gamepad *p, int in)
+{
+	if (in < 0)
+		return false;
+	if (tapped[in])
+		return true;
+	if (in == IN_LT)
+		return axis(p, SDL_GAMEPAD_AXIS_LEFT_TRIGGER) > TRIGGER_ON;
+	if (in == IN_RT)
+		return axis(p, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) > TRIGGER_ON;
+	return SDL_GetGamepadButton(p, (SDL_GamepadButton) in);
+}
+
+static void release_actions(void)
+{
+	int a;
+	for (a = 0; a < ACT_COUNT; a++) {
+		press(&act_key[a], 0);
+		act_was[a] = false;
+	}
+}
+
+static void flight_update(SDL_Gamepad *p)
+{
+	int a;
+
+	if (!binds_loaded)
+		binds_load();
+	for (a = 0; a < ACT_COUNT; a++) {
+		bool down = input_down(p, bind[a][0]) || input_down(p, bind[a][1]);
+		if (down)
+			last_pad_use = SDL_GetTicks();
+		if (actions[a].key)
+			press(&act_key[a], down ? actions[a].key : 0);
+		else if (down && !act_was[a]) {
+			switch (a) {
+			case ACT_NEXT1:   weapon_steps[0]++; break;
+			case ACT_PREV1:   weapon_steps[0]--; break;
+			case ACT_NEXT2:   weapon_steps[1]++; break;
+			case ACT_ZOOMIN:  wheel_from_pad++; break;
+			case ACT_ZOOMOUT: wheel_from_pad--; break;
+			}
+		}
+		act_was[a] = down;
+	}
+	SDL_memset(tapped, 0, sizeof(tapped));
 }
 
 static void button(int b, bool down)
 {
-	bool flight = platform_in_flight();
 	unsigned char key = 0;
 
 	last_pad_use = SDL_GetTicks();
+	if (capture == -1 && down) {	/* remap screen waiting for a press */
+		capture = b;
+		return;
+	}
+	if (capture != -2)
+		return;
 	if (!down) {
 		press(&held_key[b], 0);
 		return;
 	}
-	if (flight) {
-		switch (b) {
-		case SDL_GAMEPAD_BUTTON_SOUTH:          key = K_F; break;
-		case SDL_GAMEPAD_BUTTON_WEST:           key = K_B; break;
-		case SDL_GAMEPAD_BUTTON_NORTH:          weapon_steps[0]++; break;
-		case SDL_GAMEPAD_BUTTON_EAST:           weapon_steps[1]++; break;
-		case SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER: key = K_E; break;
-		case SDL_GAMEPAD_BUTTON_LEFT_SHOULDER:  key = K_Q; break;
-		case SDL_GAMEPAD_BUTTON_DPAD_UP:        wheel_from_pad++; break;
-		case SDL_GAMEPAD_BUTTON_DPAD_DOWN:      wheel_from_pad--; break;
-		case SDL_GAMEPAD_BUTTON_DPAD_LEFT:      weapon_steps[0]--; break;
-		case SDL_GAMEPAD_BUTTON_DPAD_RIGHT:     weapon_steps[0]++; break;
-		case SDL_GAMEPAD_BUTTON_BACK:           key = K_TAB; break;
-		case SDL_GAMEPAD_BUTTON_START:          key = K_ESC; break;
-		default: break;
-		}
-	} else {
-		switch (b) {
-		case SDL_GAMEPAD_BUTTON_SOUTH:      key = K_ENTER; break;
-		case SDL_GAMEPAD_BUTTON_EAST:       key = K_ESC; break;
-		case SDL_GAMEPAD_BUTTON_START:      key = K_ENTER; break;
-		case SDL_GAMEPAD_BUTTON_BACK:       key = K_TAB; break;
-		case SDL_GAMEPAD_BUTTON_DPAD_UP:    key = K_UP; break;
-		case SDL_GAMEPAD_BUTTON_DPAD_DOWN:  key = K_DOWN; break;
-		case SDL_GAMEPAD_BUTTON_DPAD_LEFT:  key = K_LEFT; break;
-		case SDL_GAMEPAD_BUTTON_DPAD_RIGHT: key = K_RIGHT; break;
-		default: break;
-		}
+	if (platform_in_flight()) {
+		tapped[b] = true;		/* seen by flight_update() even if let go at once */
+		return;
+	}
+	switch (b) {
+	case SDL_GAMEPAD_BUTTON_SOUTH:      key = K_ENTER; break;
+	case SDL_GAMEPAD_BUTTON_EAST:       key = K_ESC; break;
+	case SDL_GAMEPAD_BUTTON_START:      key = K_ENTER; break;
+	case SDL_GAMEPAD_BUTTON_BACK:       key = K_TAB; break;
+	case SDL_GAMEPAD_BUTTON_DPAD_UP:    key = K_UP; break;
+	case SDL_GAMEPAD_BUTTON_DPAD_DOWN:  key = K_DOWN; break;
+	case SDL_GAMEPAD_BUTTON_DPAD_LEFT:  key = K_LEFT; break;
+	case SDL_GAMEPAD_BUTTON_DPAD_RIGHT: key = K_RIGHT; break;
+	default: break;
 	}
 	press(&held_key[b], key);
 }
@@ -152,11 +295,6 @@ void gamepad_handle_event(const SDL_Event *ev)
 	}
 }
 
-static float axis(SDL_Gamepad *p, SDL_GamepadAxis a)
-{
-	return SDL_GetGamepadAxis(p, a) / 32767.0f;
-}
-
 /* D2D_TEST_GAMEPAD=1: attach an SDL virtual gamepad that holds the left
  * stick right and pulls the right trigger while flying (automated tests). */
 static SDL_JoystickID test_pad = 0;
@@ -179,6 +317,11 @@ static void test_gamepad(bool flight)
 	}
 	if (!test_pad || !(j = SDL_GetJoystickFromID(test_pad)))
 		return;
+	/* D2D_TEST_GAMEPAD=capture: press Y while the remap prompt waits */
+	if (!SDL_strcmp(SDL_getenv("D2D_TEST_GAMEPAD"), "capture")) {
+		SDL_SetJoystickVirtualButton(j, SDL_GAMEPAD_BUTTON_NORTH, capture == -1);
+		return;
+	}
 	SDL_SetJoystickVirtualAxis(j, SDL_GAMEPAD_AXIS_LEFTX, flight ? 32767 : 0);
 	SDL_SetJoystickVirtualAxis(j, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, flight ? 32767 : -32768);
 	/* D2D_TEST_GAMEPAD=buttons: also tap each flight button in turn */
@@ -219,12 +362,15 @@ void gamepad_update(void)
 	if (!p)
 		return;
 
+	if (capture == -1) {		/* remap screen: a trigger pulled */
+		if (axis(p, SDL_GAMEPAD_AXIS_LEFT_TRIGGER) > 0.6f) capture = IN_LT;
+		else if (axis(p, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) > 0.6f) capture = IN_RT;
+		return;
+	}
+	if (capture != -2)
+		return;
 	if (flight) {
-		float rt = axis(p, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER), lt = axis(p, SDL_GAMEPAD_AXIS_LEFT_TRIGGER);
-		press(&trigger_key[0], rt > TRIGGER_ON ? K_CTRL : 0);
-		press(&trigger_key[1], lt > TRIGGER_ON ? K_SPACE : 0);
-		if (rt > TRIGGER_ON || lt > TRIGGER_ON)
-			last_pad_use = SDL_GetTicks();
+		flight_update(p);
 	} else {
 		float x = axis(p, SDL_GAMEPAD_AXIS_LEFTX), y = axis(p, SDL_GAMEPAD_AXIS_LEFTY);
 		press(&stick_key[0], y < -0.6f ? K_UP : 0);
@@ -279,4 +425,57 @@ int gamepad_take_zoom(void)
 	int z = wheel_from_pad;
 	wheel_from_pad = 0;
 	return z;
+}
+
+/* ---- for the Gamepad Buttons screen (gamepad_menu.c) ----------------- */
+
+int gamepad_action_count(void) { return ACT_COUNT; }
+const char *gamepad_action_label(int a) { return actions[a].label; }
+
+int gamepad_binding(int a, int slot)
+{
+	if (!binds_loaded)
+		binds_load();
+	return bind[a][slot];
+}
+
+/* Bind an input to one slot of an action; whatever else had it loses it. */
+void gamepad_set_binding(int a, int slot, int in)
+{
+	int b, k;
+	if (!binds_loaded)
+		binds_load();
+	if (in >= 0)
+		for (b = 0; b < ACT_COUNT; b++)
+			for (k = 0; k < 2; k++)
+				if (bind[b][k] == in)
+					bind[b][k] = UNBOUND;
+	bind[a][slot] = in;
+	binds_save();
+}
+
+void gamepad_reset_bindings(void)
+{
+	binds_default();
+	binds_loaded = true;
+	binds_save();
+}
+
+/* Remap capture: start, then poll until it returns an input (>= 0). */
+void gamepad_capture_start(void) { release_all(); capture = -1; }
+int gamepad_capture_poll(void) { return capture >= 0 ? capture : -1; }
+void gamepad_capture_end(void) { capture = -2; }
+int gamepad_connected(void) { return active_pad() != NULL; }
+
+const char *gamepad_input_name(int in)
+{
+	static const char *names[] = { "A", "B", "X", "Y", "Back", "Guide", "Start",
+		"Left stick click", "Right stick click", "LB", "RB", "D-pad up", "D-pad down",
+		"D-pad left", "D-pad right", "Misc", "Paddle R1", "Paddle L1", "Paddle R2",
+		"Paddle L2", "Touchpad", "Misc 2", "Misc 3", "Misc 4", "Misc 5", "Misc 6" };
+	if (in == IN_LT) return "LT";
+	if (in == IN_RT) return "RT";
+	if (in >= 0 && in < (int) SDL_arraysize(names) && in < SDL_GAMEPAD_BUTTON_COUNT)
+		return names[in];
+	return in < 0 ? "-" : "?";
 }

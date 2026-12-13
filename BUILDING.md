@@ -94,7 +94,10 @@ Options has Show FPS Counter and Show Level Timer. Settings are saved when
 you leave Options.
 
 In menus the gamepad's D-pad or left stick moves, A selects and B goes
-back. Gamepads can be plugged in at any time.
+back. Gamepads can be plugged in at any time. Options → Gamepad Buttons rebinds
+every flight button and trigger: pick an action and press the button for
+it (the one it had stays as a second; Esc clears it). The layout is saved
+in gamepad.txt next to the pilots. Menus always use A / B / D-pad.
 
 With `-screenmove`, W A S D move up / left / down / right on the screen
 instead.
