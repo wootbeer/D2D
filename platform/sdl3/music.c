@@ -47,9 +47,14 @@ static unsigned int read_var(const unsigned char *b, unsigned int len, unsigned 
 	return v;
 }
 
+/* General MIDI synths turn both note velocity and channel volume into
+ * loudness roughly as the square of the value, so scaling both by the
+ * fourth root of the slider fraction makes loudness follow the slider
+ * evenly (scaling them by the fraction itself left half volume at 1/16). */
 static void scale_midi(unsigned char *b, unsigned int len, int volume)
 {
 	unsigned int pos, hl;
+	double f = SDL_sqrt(SDL_sqrt(volume / 127.0));
 	if (len < 14 || SDL_memcmp(b, "MThd", 4))
 		return;
 	hl = (b[4] << 24) | (b[5] << 16) | (b[6] << 8) | b[7];
@@ -85,10 +90,10 @@ static void scale_midi(unsigned char *b, unsigned int len, int volume)
 						if (i + 1 >= end)
 							break;
 						if (type == 0x90 && b[i + 1] > 0) {
-							int v = b[i + 1] * volume / 127;
+							int v = (int) (b[i + 1] * f + 0.5);
 							b[i + 1] = (unsigned char) (v < 1 ? 1 : v);
 						} else if (type == 0xb0 && b[i] == 7) {
-							b[i + 1] = (unsigned char) (b[i + 1] * volume / 127);
+							b[i + 1] = (unsigned char) (b[i + 1] * f + 0.5);
 						}
 						i += 2;
 					}
