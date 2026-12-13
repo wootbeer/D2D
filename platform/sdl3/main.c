@@ -375,7 +375,10 @@ int main(int argc, char **argv)
 	{	/* settle now whether textures need power-of-two sizes (gr.c) */
 		extern int ogles_screen_tex_size(int w, int h, int *tw, int *th);
 		int tw, th;
+		GLint planes = 0;
 		ogles_screen_tex_size(1, 1, &tw, &th);
+		glGetIntegerv(GL_MAX_CLIP_PLANES, &planes);	/* the top-down cut uses 2 */
+		platform_log("clip planes: %d", (int) planes);
 	}
 #endif
 	/* GL state the engine expects to find already set: on Android it is set
