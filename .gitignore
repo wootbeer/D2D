@@ -11,3 +11,9 @@ data/
 out/
 __pycache__/
 *.pyc
+build/
+build-*/
+*.plr
+*.sg?
+descent.cfg
+d2d-music.mid

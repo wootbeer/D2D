@@ -1,5 +1,6 @@
 // Credit goes to Hans de Goede for d1x HMP->MID conversion code
 
+#include <stdint.h>
 #include <string.h>
 #include "cfile.h"
 #include "byteswap.h"

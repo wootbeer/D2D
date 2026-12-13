@@ -240,9 +240,45 @@ unsigned char shifted_ascii_table[256] = {
 	255, 255, 255, 255, 255, 255, 255, 255, 255, 255,	// 240
 	255, 255, 255, 255, 255, 255 };						// 250
 
+#ifdef D2D_SDL3
+static const unsigned char dos_ascii_table[128] = 
+{ 255, 255, '1', '2', '3', '4', '5', '6', '7', '8', '9', '0', '-', '=',255,255,
+  'q', 'w', 'e', 'r', 't', 'y', 'u', 'i', 'o', 'p', '[', ']', 255, 255,
+  'a', 's', 'd', 'f', 'g', 'h', 'j', 'k', 'l', ';', 39, '`',
+  255, '\\', 'z', 'x', 'c', 'v', 'b', 'n', 'm', ',', '.', '/', 255,'*',
+  255, ' ', 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,255,255,
+  255, 255, 255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,
+  255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,
+  255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,
+  255,255,255,255,255,255,255,255 };
+
+static const unsigned char dos_shifted_ascii_table[128] = 
+{ 255, 255, '!', '@', '#', '$', '%', '^', '&', '*', '(', ')', '_', '+',255,255,
+  'Q', 'W', 'E', 'R', 'T', 'Y', 'U', 'I', 'O', 'P', '{', '}', 255, 255,
+  'A', 'S', 'D', 'F', 'G', 'H', 'J', 'K', 'L', ':', '"', '~', 
+  255, '|', 'Z', 'X', 'C', 'V', 'B', 'N', 'M', '<', '>', '?', 255,255,
+  255, ' ', 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,255,255,
+  255, 255, 255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,
+  255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,
+  255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,
+  255,255,255,255,255,255,255,255 };
+#endif
+
 extern char key_to_ascii(int keycode )
 {
+#ifdef D2D_SDL3
+	// PC keyboards send real scancodes: translate them with the DOS game's
+	// tables (dos_ascii_table below, from the 1995 BIOS/KEY.C). The tables
+	// above were re-indexed by ASCII for Android's injected text.
+	int shifted = keycode & KEY_SHIFTED;
+	keycode &= 0xFF;
+	if ( keycode>=127 )
+		return 255;
+	return shifted ? dos_shifted_ascii_table[keycode] : dos_ascii_table[keycode];
+#else
+	// Android/iOS text entry injects ASCII characters directly.
 	return keycode;
+#endif
 }
 
 void key_clear_bios_buffer_all() {

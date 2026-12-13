@@ -194,7 +194,7 @@ COPYRIGHT 1993-1998 PARALLAX SOFTWARE CORPORATION.  ALL RIGHTS RESERVED.
  *
  */
 
-#ifndef ANDROID_NDK
+#if !defined(ANDROID_NDK) && !defined(D2D_SDL3)
 #include <CoreGraphics/CoreGraphics.h>
 #endif
 #include <stdlib.h>
@@ -217,7 +217,7 @@ COPYRIGHT 1993-1998 PARALLAX SOFTWARE CORPORATION.  ALL RIGHTS RESERVED.
 
 #define CLASS_NAME "DESCENT"
 
-#ifndef ANDROID_NDK
+#if !defined(ANDROID_NDK) && !defined(D2D_SDL3)
 CGContextRef bitmap_context;
 #endif
 

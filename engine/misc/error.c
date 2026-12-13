@@ -68,7 +68,9 @@ static char rcsid[] = "$Id: error.c 1.12 1994/12/07 18:49:39 matt Exp $";
 #include <stdarg.h>
 #include <string.h>
 
+#ifdef ANDROID_NDK
 #include <android/log.h>
+#endif
 
 #include "mono.h"
 #include "error.h"
@@ -149,7 +151,11 @@ void Error(char *fmt,...)
 	vsprintf(exit_message+strlen(exit_message),fmt,arglist);
 	va_end(arglist);
 
+#ifdef ANDROID_NDK
 	__android_log_print(ANDROID_LOG_FATAL, "DescentCrash", "Error() called -- %s", exit_message);
+#else
+	fprintf(stderr, "Descent: Error() called -- %s\n", exit_message);
+#endif
 
 	if (!initialized) print_exit_message();
 

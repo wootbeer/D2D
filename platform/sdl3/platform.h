@@ -1,0 +1,14 @@
+/* D2D PC platform layer: shared state between the SDL3 platform files. */
+#ifndef D2D_PLATFORM_H
+#define D2D_PLATFORM_H
+#include <SDL3/SDL.h>
+
+extern SDL_Window *platform_window;
+extern int platform_game_w, platform_game_h;   /* the engine's screen size */
+extern int platform_mouse_flight;              /* mouse steers the ship in flight */
+extern volatile int platform_quit_requested;
+
+void platform_pump_events(void);
+void input_init(void);
+void input_end_frame(void);
+#endif

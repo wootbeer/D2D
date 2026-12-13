@@ -288,7 +288,7 @@ COPYRIGHT 1993-1998 PARALLAX SOFTWARE CORPORATION.  ALL RIGHTS RESERVED.
 static char rcsid[] = "$Id: game.c 2.36 1996/01/05 16:52:05 john Exp $";
 #pragma on (unreferenced)
 
-#ifndef ANDROID_NDK
+#if !defined(ANDROID_NDK) && !defined(D2D_SDL3)
 #import <CoreGraphics/CoreGraphics.h>
 #endif
 #include <math.h>
@@ -514,7 +514,7 @@ int Game_aborted;
 extern void newdemo_strip_frames(char *, int);
 
 extern unsigned char * gr_video_memory;
-#ifndef ANDROID_NDK
+#if !defined(ANDROID_NDK) && !defined(D2D_SDL3)
 extern CGContextRef bitmap_context;
 #endif
 extern ubyte gr_current_pal[256*3];
@@ -1034,7 +1034,7 @@ void game_init_render_buffers(int screen_mode, int render_w, int render_h, int u
 		// Initialize screen buffer
 #ifndef OGLES
 		gr_video_memory = malloc(render_w*render_h);
-#ifndef ANDROID_NDK
+#if !defined(ANDROID_NDK) && !defined(D2D_SDL3)
 		bitmap_context = CGBitmapContextCreate(NULL, render_w, render_h, 8, 0, CGColorSpaceCreateDeviceRGB(), kCGImageAlphaNoneSkipFirst);
 #endif
 #else

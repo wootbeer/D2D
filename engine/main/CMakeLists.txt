@@ -1,4 +1,4 @@
-add_subdirectory(android)
+# Android audio (main/android) is replaced by platform/sdl3 on PC
 
 set(SOURCES
 		ai.c

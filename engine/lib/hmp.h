@@ -1,7 +1,7 @@
 #ifndef _HMPFILE_H
 #define _HMPFILE_H
 
-#ifndef ANDROID_NDK
+#if !defined(ANDROID_NDK) && !defined(D2D_SDL3)
 #include <AudioToolbox/AudioToolbox.h>
 #endif
 

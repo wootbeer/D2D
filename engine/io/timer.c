@@ -1,4 +1,51 @@
 #include "fix.h"
+
+#ifdef D2D_SDL3
+/* D2D PC: SDL's clock (portable to Windows), and an event pump. The engine
+ * never pumps window events itself (Android injected them from Java), but
+ * every wait loop reads the timer, so pumping here keeps menus responsive. */
+#include <SDL3/SDL.h>
+extern void platform_pump_events(void);
+static Uint64 start_ns;
+static Uint64 last_pump_ns;
+
+void timer_init() {
+	start_ns = SDL_GetTicksNS();
+}
+
+void timer_close() {}
+void timer_set_rate(int count_val) {}
+void timer_set_function(void * function) {}
+
+static fix elapsed_fix(void) {
+	return (fix) (((SDL_GetTicksNS() - start_ns) * 65536) / SDL_NS_PER_SECOND);
+}
+
+fix timer_get_fixed_seconds() {
+	Uint64 now = SDL_GetTicksNS();
+	if (now - last_pump_ns > 4 * SDL_NS_PER_MS) {
+		last_pump_ns = now;
+		platform_pump_events();
+	}
+	return elapsed_fix();
+}
+
+/* Called from inside the key/mouse handlers: must not pump (re-entrancy). */
+fix timer_get_fixed_secondsX() {
+	return elapsed_fix();
+}
+
+fix timer_get_approx_seconds() {
+	return timer_get_fixed_seconds();
+}
+
+long timer_get_usecs() {
+	return (long) ((SDL_GetTicksNS() - start_ns) / 1000);
+}
+
+void timer_set_joyhandler(void(*joy_handler)()) {}
+
+#else
 #include <sys/time.h>
 
 struct timeval start;
@@ -46,3 +93,4 @@ long timer_get_usecs() {
 void timer_set_joyhandler(void(*joy_handler)()) {
 
 }
+#endif

@@ -47,14 +47,21 @@ reachable (the rest are sealed areas such as robot spawner interiors).
 ## Milestones
 
 1. ~~Proof of concept: maps + reachability for all levels.~~
-2. Engine fork boots on PC with the overhead camera and cutaway rendering.
+2. Engine on PC. **Done so far:** original Descent 1 boots and plays on PC
+   (SDL3 + OpenGL): menus, briefings, level 1 in first person, keyboard,
+   mouse flight, sound effects. Windows .exe cross-compiles; not yet run on
+   Windows. **Next:** overhead camera and cutaway rendering.
 3. 2D movement, height following, lifts and layer changes.
 4. Robots and weapons constrained to 2D; level 1 playable start to exit.
 5. All 30 levels pass the route check and a playtest.
 
 ## Open questions
 
-- Engine base: DXX-Rebirth, the Descent-Android port, or the original source.
+- Engine base: decided, original source via the Descent-Android port.
+- Long-term renderer: OpenGL now (fixed-function, what the engine already
+  draws with). SDL3's GPU API (D3D12/Vulkan/Metal) is the upgrade path if
+  needed; the engine's draw calls are few (~30 GL functions, in
+  `engine/*/ogles`), so swapping later is contained.
 - Descent 1 only, or Descent 2 later.
 - Controls: twin-stick (ship faces the mouse) or tank-style.
 - Licence: the original source is non-commercial only and game data cannot

@@ -1,3 +1,4 @@
+#include <stdint.h>
 /*
 THE COMPUTER CODE CONTAINED HEREIN IS THE SOLE PROPERTY OF PARALLAX
 SOFTWARE CORPORATION ("PARALLAX").  PARALLAX, IN DISTRIBUTING THE CODE TO
@@ -115,8 +116,8 @@ fix fixquadadjust(quad *q) {
 #ifndef __powerc
 
 fix fixmul(fix a, fix b) {
-	__int64_t a64 = a;
-	__int64_t b64 = b;
+	int64_t a64 = a;
+	int64_t b64 = b;
 	return (fix)((a64 * b64) / 65536);
 }
 
