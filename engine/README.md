@@ -30,7 +30,12 @@ parts (Java/JNI glue, EGL, OpenSL ES audio, touch controls) for PC.
 | `misc/error.c` | log fatal errors to stderr instead of Android's log |
 | `main/hmp.c` | `#include <stdint.h>` |
 | `fix/fix.c` | `int64_t` instead of glibc's `__int64_t` (Windows) |
-| `main/CMakeLists.txt` | no `android/` subfolder |
+| `main/CMakeLists.txt` | no `android/` subfolder; adds `topdown.c` |
+| `main/topdown.c`, `lib/topdown.h` | **D2D:** top-down controls (new files) |
+| `main/render.c` | **D2D:** `topdown_render_frame()`: overhead camera, nearby segments far to near, GL clip plane above the ship |
+| `main/controls.c`, `main/kconfig.c` | **D2D:** top-down flight replaces `read_flying_controls()`; first-person-only controls zeroed |
+| `main/object.c` | **D2D:** draw the player's own ship in top-down view |
+| `main/gauges.c`, `main/game.c` | **D2D:** no centre reticle in top-down; full-screen HUD by default, no cockpit art |
 
 The Android build is unaffected by these.
 

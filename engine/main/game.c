@@ -300,6 +300,9 @@ static char rcsid[] = "$Id: game.c 2.36 1996/01/05 16:52:05 john Exp $";
 
 #include "inferno.h"
 #include "game.h"
+#ifdef D2D_SDL3
+#include "topdown.h"
+#endif
 #include "key.h"
 #include "object.h"
 #include "physics.h"
@@ -438,7 +441,11 @@ grs_canvas	VR_editor_canvas;						//  The canvas that the editor writes to.
 
 int Debug_pause=0;				//John's debugging pause system
 
-int Cockpit_mode=CM_FULL_COCKPIT;		//set game.h for values
+#ifdef D2D_SDL3
+int Cockpit_mode=CM_FULL_SCREEN;		//top-down: no first-person cockpit art
+#else
+int Cockpit_mode=CM_FULL_COCKPIT;
+#endif		//set game.h for values
 int old_cockpit_mode=-1;
 int force_cockpit_redraw=0;
 
@@ -883,6 +890,9 @@ void toggle_cockpit()
 		case CM_FULL_SCREEN:
 			if (Rear_view)
 				return;
+#ifdef D2D_SDL3
+			if (topdown_active()) { new_mode = CM_STATUS_BAR; break; }
+#endif
 			new_mode = CM_FULL_COCKPIT;
 			break;
 

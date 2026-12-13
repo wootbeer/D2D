@@ -58,6 +58,7 @@ set(SOURCES
 		polyobj.c
 		powerup.c
 		render.c
+		topdown.c
 		robot.c
 		scores.c
 		serial.c

@@ -47,11 +47,18 @@ reachable (the rest are sealed areas such as robot spawner interiors).
 ## Milestones
 
 1. ~~Proof of concept: maps + reachability for all levels.~~
-2. Engine on PC. **Done so far:** original Descent 1 boots and plays on PC
-   (SDL3 + OpenGL): menus, briefings, level 1 in first person, keyboard,
-   mouse flight, sound effects. Windows .exe cross-compiles; not yet run on
-   Windows. **Next:** overhead camera and cutaway rendering.
-3. 2D movement, height following, lifts and layer changes.
+2. ~~Engine on PC:~~ original Descent 1 boots and plays on PC (SDL3 +
+   OpenGL): menus, briefings, keyboard, mouse, sound effects. The Windows
+   .exe cross-compiles; it still needs a run on real Windows (Wine can't run
+   in the build container).
+3. Top-down view and controls. **Done so far:** overhead camera with a cut
+   plane just above the ship, the ship drawn from above, twin-stick
+   controls (screen-relative WASD, ship faces the mouse, mouse buttons
+   fire), automatic height (middle of the current segment), E/Q lift
+   through shafts, wheel zoom; first-person-only controls dropped (see
+   `engine/main/topdown.c`). **Next:** smoother height on ramps, layer-aware
+   cutaway (use the flatten tool's layers instead of a flat cut height),
+   aim at robots above or below the ship, death camera from above.
 4. Robots and weapons constrained to 2D; level 1 playable start to exit.
 5. All 30 levels pass the route check and a playtest.
 
@@ -63,6 +70,6 @@ reachable (the rest are sealed areas such as robot spawner interiors).
   needed; the engine's draw calls are few (~30 GL functions, in
   `engine/*/ogles`), so swapping later is contained.
 - Descent 1 only, or Descent 2 later.
-- Controls: twin-stick (ship faces the mouse) or tank-style.
+- Controls: decided, twin-stick (ship faces the mouse).
 - Licence: the original source is non-commercial only and game data cannot
   be redistributed. Players supply their own `DESCENT.HOG` / `DESCENT.PIG`.

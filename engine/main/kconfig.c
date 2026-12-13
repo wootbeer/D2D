@@ -310,6 +310,9 @@ static char rcsid[] = "$Id: kconfig.c 2.11 1995/08/23 16:08:04 john Exp $";
 #include "joy.h"
 #include "mouse.h"
 #include "kconfig.h"
+#ifdef D2D_SDL3
+#include "topdown.h"
+#endif
 #include "gauges.h"
 #include "joydefs.h"
 #include "vfx1.h"
@@ -2131,6 +2134,10 @@ void controls_read_all()
 	// Read external controls
 	if (kc_use_external_control)
 		kconfig_read_external_controls();
+
+#ifdef D2D_SDL3
+	topdown_filter_controls();
+#endif
 
 //----------- Clamp values between -FrameTime and FrameTime
 	if (FrameTime > F1_0 )

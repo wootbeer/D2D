@@ -338,6 +338,9 @@ static char rcsid[] = "$Id: object.c 2.3 1995/06/15 12:30:51 john Exp $";
 #include "gameseq.h"
 
 #include "object.h"
+#ifdef D2D_SDL3
+#include "topdown.h"
+#endif
 #include "physics.h"
 #include "slew.h"		
 #include "render.h"
@@ -853,7 +856,11 @@ void render_object(object *obj)
 {
 	int	mld_save;
 
-	if ( obj == Viewer ) return;		
+#ifdef D2D_SDL3
+	if ( obj == Viewer && !Topdown_draw_viewer ) return;
+#else
+	if ( obj == Viewer ) return;
+#endif
 
 	if ( obj->type==OBJ_NONE )	{
 		#ifndef NDEBUG

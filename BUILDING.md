@@ -61,12 +61,31 @@ folder beside it), or pass `-data <folder>`. Pilots, saves and
 | `-width <w> -height <h>` | window / game resolution (default 1280x960) |
 | `-fullscreen` | borderless fullscreen at desktop resolution |
 | `-novsync` | don't wait for vertical sync |
-| `-nomouseflight` | mouse doesn't steer the ship |
+| `-firstperson` | original first-person Descent instead of top-down |
+| `-nomouseflight` | first person only: mouse doesn't steer the ship |
 
 Plus Descent's own switches (`-nosound`, `-nomusic`, ...).
 
 ## Controls
 
-Descent's default keyboard controls, changeable in Options → Customize.
-In flight the mouse is captured and steers; left button fires primary,
-right button fires secondary. In menus the mouse clicks.
+Top-down (the default):
+
+| Input | Action |
+|---|---|
+| W A S D / arrow keys | move up / left / down / right on screen |
+| mouse | aim: the ship turns to face the cursor |
+| left button / Ctrl | fire primary |
+| right button / Space | fire secondary |
+| E / Q | lift up / down (shafts between floors) |
+| mouse wheel, keypad + / − | zoom the camera |
+| F | flare |
+| B | drop bomb |
+| 1–5, 6–0 | select primary / secondary weapon |
+| Tab | automap |
+| Esc | game menu |
+
+Height is held automatically at the middle of the passage, so there is no
+pitch, turn, bank, slide, accelerate/reverse, cruise or rear view in
+top-down mode; those bindings are ignored. With `-firstperson` all of
+Descent's default controls work as before (Options → Customize), and the
+mouse is captured and steers.

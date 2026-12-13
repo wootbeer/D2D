@@ -211,6 +211,9 @@ static char rcsid[] = "$Id: controls.c 2.0 1995/02/27 11:27:11 john Exp $";
 #include "palette.h"
 #include "mouse.h"
 #include "kconfig.h"
+#ifdef D2D_SDL3
+#include "topdown.h"
+#endif
 
 //look at keyboard, mouse, joystick, CyberMan, whatever, and set 
 //physics vars rotvel, velocity
@@ -228,6 +231,13 @@ void read_flying_controls( object * obj )
 	}
 
 	if ((obj->type!=OBJ_PLAYER) || (obj->id!=Player_num)) return;	//references to player_ship require that this obj be the player
+
+#ifdef D2D_SDL3
+	if (topdown_active()) {
+		topdown_flying_controls(obj);
+		return;
+	}
+#endif
 
 	//	Couldn't the "50" in the next three lines be changed to "64" with no ill effect?
 	obj->mtype.phys_info.rotthrust.x = Controls.pitch_time;

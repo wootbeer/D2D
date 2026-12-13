@@ -87,16 +87,52 @@ static void to_game_coords(float wx, float wy, short *gx, short *gy)
 }
 
 static bool mouse_captured = false;
+static SDL_Cursor *crosshair = NULL;
+static bool crosshair_shown = false;
+static float mouse_wx = 0, mouse_wy = 0;
+static int wheel_clicks = 0;
 
-/* In flight, grab the mouse so moving it steers the ship (as in DOS Descent);
- * in menus, release it so it can click. */
+extern int topdown_active(void);
+
+static bool in_flight(void)
+{
+	return Function_mode == FMODE_GAME && !In_screen;
+}
+
+/* Top-down: the cursor stays visible as a crosshair and the ship turns to it.
+ * First person (-firstperson): grab the mouse so moving it steers the ship,
+ * as in DOS Descent. Menus: a normal cursor that clicks. */
 static void update_mouse_capture(void)
 {
-	bool want = (Function_mode == FMODE_GAME && !In_screen && platform_mouse_flight);
+	bool topdown = in_flight() && topdown_active();
+	bool want = in_flight() && !topdown && platform_mouse_flight;
+
 	if (want != mouse_captured) {
 		SDL_SetWindowRelativeMouseMode(platform_window, want);
 		mouse_captured = want;
 	}
+	if (topdown != crosshair_shown) {
+		if (!crosshair)
+			crosshair = SDL_CreateSystemCursor(SDL_SYSTEM_CURSOR_CROSSHAIR);
+		SDL_SetCursor(topdown && crosshair ? crosshair : SDL_GetDefaultCursor());
+		crosshair_shown = topdown;
+	}
+}
+
+/* Mouse position in game-screen pixels, for top-down aiming. */
+void platform_get_mouse(int *x, int *y)
+{
+	short gx, gy;
+	to_game_coords(mouse_wx, mouse_wy, &gx, &gy);
+	*x = gx;
+	*y = gy;
+}
+
+int platform_take_wheel(void)
+{
+	int w = wheel_clicks;
+	wheel_clicks = 0;
+	return w;
 }
 
 void input_init(void)
@@ -135,21 +171,26 @@ void platform_pump_events(void)
 				touch_dx += (int) ev.motion.xrel;
 				touch_dy += (int) ev.motion.yrel;
 			} else {
+				mouse_wx = ev.motion.x;
+				mouse_wy = ev.motion.y;
 				to_game_coords(ev.motion.x, ev.motion.y, &x, &y);
 				mouse_set_pos(x, y);
 			}
 			break;
+		case SDL_EVENT_MOUSE_WHEEL:
+			wheel_clicks += (int) (ev.wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -ev.wheel.y : ev.wheel.y);
+			break;
 		case SDL_EVENT_MOUSE_BUTTON_DOWN:
 		case SDL_EVENT_MOUSE_BUTTON_UP:
-			if (ev.button.button == SDL_BUTTON_LEFT && !mouse_captured) {
-				to_game_coords(ev.button.x, ev.button.y, &x, &y);
-				mouse_handler(x, y, ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN);
-			} else if (mouse_captured) {
+			if (in_flight()) {
 				/* in flight: left = fire primary (Ctrl), right = fire secondary (Space) */
 				unsigned char sc = ev.button.button == SDL_BUTTON_LEFT ? 0x1D :
 								   ev.button.button == SDL_BUTTON_RIGHT ? 0x39 : 0;
 				if (sc)
 					key_handler(sc, ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN);
+			} else if (ev.button.button == SDL_BUTTON_LEFT) {
+				to_game_coords(ev.button.x, ev.button.y, &x, &y);
+				mouse_handler(x, y, ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN);
 			}
 			break;
 		case SDL_EVENT_WINDOW_FOCUS_LOST:

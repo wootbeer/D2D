@@ -252,6 +252,9 @@ static char rcsid[] = "$Id: gauges.c 2.7 1995/12/19 16:18:33 john Exp $";
 #include "game.h"
 #include "screens.h"
 #include "gauges.h"
+#ifdef D2D_SDL3
+#include "topdown.h"
+#endif
 #include "physics.h"
 #include "error.h"
 
@@ -2361,7 +2364,11 @@ void draw_hud()
 			show_time();
 		#endif
 		#endif
-		if (Cockpit_mode != CM_LETTERBOX && (!Use_player_head_angles))
+		if (Cockpit_mode != CM_LETTERBOX && (!Use_player_head_angles)
+#ifdef D2D_SDL3
+			&& !topdown_active()
+#endif
+			)
 			show_reticle(0);
 		HUD_render_message_frame();
 

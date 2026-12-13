@@ -2119,6 +2119,165 @@ done_rendering:
 
 }
 
+#ifdef D2D_SDL3
+// ---------------------------------------------------------------------------
+//	D2D top-down view.
+//
+//	The camera sits Topdown_height above the ship looking straight down
+//	(world -Y, with world +Z at the top of the screen). Instead of the
+//	portal walk from the eye's segment (the eye is outside the mine now),
+//	every segment near the ship is drawn, far to near, and an OpenGL clip
+//	plane just above the ship cuts away everything higher up: upper floors,
+//	ceilings and the tops of walls. Ceilings below the cut face away from
+//	the camera and are culled, so the player sees floors and the inner
+//	faces of walls, like a cutaway map. The GL depth buffer sorts the rest.
+
+#include <OpenGLES/ES1/gl.h>
+#include "topdown.h"
+
+#define TOPDOWN_CUT		i2f(6)		//clip plane height above the ship
+#define TOPDOWN_TELE	4		//camera distance multiplier (see below)
+#define TOPDOWN_DEPTH	i2f(160)	//don't draw further below the ship than this
+
+typedef struct td_item { short num; fix dist; } td_item;
+
+static int td_far_first(const void *a, const void *b)
+{
+	fix da = ((const td_item *)a)->dist, db = ((const td_item *)b)->dist;
+	return (da < db) - (da > db);
+}
+
+static td_item td_segs[MAX_RENDER_SEGS];
+static td_item td_objs[MAX_OBJECTS];
+
+void topdown_render_frame(fix eye_offset)
+{
+	object *ship = Viewer;
+	vms_matrix m;
+	fix cut_y, reach;
+	int s, i, n_segs, n_objs;
+	g3s_point pt;
+
+	g3_start_frame();
+
+	//A camera far away with a narrow field of view keeps the walls of
+	//deep rooms from fanning out across the screen (close to an
+	//orthographic map) while the ship stays the same size on screen.
+	Viewer_eye = ship->pos;
+	Viewer_eye.y += Topdown_height * TOPDOWN_TELE;
+
+	m.rvec.x = F1_0; m.rvec.y = 0;     m.rvec.z = 0;
+	m.uvec.x = 0;    m.uvec.y = 0;     m.uvec.z = F1_0;
+	m.fvec.x = 0;    m.fvec.y = -F1_0; m.fvec.z = 0;
+	g3_set_view_matrix(&Viewer_eye, &m, Render_zoom / TOPDOWN_TELE);
+
+	//Nothing covers the area outside the mine any more, so clear it.
+	gr_clear_canvas(BM_XRGB(0, 0, 0));
+
+	//--- pick the segments: near the ship, not entirely above the cut,
+	//--- not too far below.
+	{
+		static fix cut = -1;
+		if (cut < 0) {
+			char *e = getenv("D2D_TD_CUT");		//debug: cut height override
+			cut = e ? i2f(atoi(e)) : TOPDOWN_CUT;
+		}
+		cut_y = ship->pos.y + cut;
+	}
+	reach = Topdown_height * 2 + i2f(40);
+	n_segs = 0;
+	for (s = 0; s <= Highest_segment_index && n_segs < MAX_RENDER_SEGS; s++) {
+		segment *seg = &Segments[s];
+		fix miny = F1_0 * 0x7fff, maxy = -F1_0 * 0x7fff;
+		vms_vector c;
+
+		for (i = 0; i < MAX_VERTICES_PER_SEGMENT; i++) {
+			fix y = Vertices[seg->verts[i]].y;
+			if (y < miny) miny = y;
+			if (y > maxy) maxy = y;
+		}
+		if (miny > cut_y || maxy < ship->pos.y - TOPDOWN_DEPTH)
+			continue;
+		compute_segment_center(&c, seg);
+		if (labs(c.x - ship->pos.x) > reach || labs(c.z - ship->pos.z) > reach)
+			continue;
+		td_segs[n_segs].num = s;
+		td_segs[n_segs].dist = vm_vec_dist_quick(&c, &Viewer_eye);
+		n_segs++;
+	}
+	qsort(td_segs, n_segs, sizeof(td_item), td_far_first);
+
+	for (i = 0; i < n_segs; i++)
+		Render_list[i] = td_segs[i].num;
+	N_render_segs = n_segs;
+
+	Num_rendered_objects = 0;
+#ifndef NDEBUG
+	for (i = 0; i <= Highest_object_index; i++)
+		object_rendered[i] = 0;
+#endif
+	render_start_frame();
+	if (eye_offset <= 0)
+		set_dynamic_light();
+
+	Window_clip_left = Window_clip_top = 0;
+	Window_clip_right = grd_curcanv->cv_bitmap.bm_w - 1;
+	Window_clip_bot = grd_curcanv->cv_bitmap.bm_h - 1;
+
+	//--- the cut plane, in GL eye space (z is the negated view-space z)
+	{
+		vms_vector v = Viewer_eye;
+		GLdouble eq[4];
+
+		v.y = cut_y;
+		g3_rotate_point(&pt, &v);
+		eq[0] = 0; eq[1] = 0; eq[2] = -1; eq[3] = -f2fl(pt.p3_vec.z);
+		glMatrixMode(GL_MODELVIEW);
+		glLoadIdentity();
+		glClipPlane(GL_CLIP_PLANE0, eq);
+		glEnable(GL_CLIP_PLANE0);
+	}
+
+	for (i = 0; i < n_segs; i++)
+		render_segment(td_segs[i].num);
+
+	//--- objects in those segments, far to near, the ship included
+	n_objs = 0;
+	for (i = 0; i < n_segs; i++) {
+		int o;
+		for (o = Segments[td_segs[i].num].objects; o != -1; o = Objects[o].next) {
+			if (n_objs >= MAX_OBJECTS)
+				break;
+			if (Objects[o].type == OBJ_NONE || (Objects[o].flags & OF_ATTACHED))
+				continue;
+			td_objs[n_objs].num = o;
+			td_objs[n_objs].dist = vm_vec_dist_quick(&Objects[o].pos, &Viewer_eye);
+			n_objs++;
+		}
+	}
+	qsort(td_objs, n_objs, sizeof(td_item), td_far_first);
+
+	Topdown_draw_viewer = 1;
+	for (i = 0; i < n_objs; i++)
+		do_render_object(td_objs[i].num);
+	Topdown_draw_viewer = 0;
+
+	glDisable(GL_CLIP_PLANE0);
+
+	//--- remember where the ship is on screen, for mouse aiming
+	g3_rotate_point(&pt, &ship->pos);
+	g3_project_point(&pt);
+	if (!(pt.p3_flags & PF_OVERFLOW)) {
+		Topdown_ship_sx = grd_curcanv->cv_bitmap.bm_x + f2i(pt.p3_sx);
+		Topdown_ship_sy = grd_curcanv->cv_bitmap.bm_y + f2i(pt.p3_sy);
+	}
+
+	g3_end_frame();
+
+	FrameCount++;
+}
+#endif
+
 int Use_player_head_angles = 0;
 vms_angvec Player_head_angles;
 
@@ -2146,6 +2305,13 @@ void render_frame(fix eye_offset)
 		FrameCount++;
 		return;
 	}
+
+#ifdef D2D_SDL3
+	if (topdown_active()) {
+		topdown_render_frame(eye_offset);
+		return;
+	}
+#endif
 
 #ifdef NEWDEMO
 	if ( Newdemo_state == ND_STATE_RECORDING )	{
