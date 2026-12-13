@@ -674,9 +674,29 @@ int ogles_screen_tex_size(int w, int h, int *tw, int *th)
 {
 	if (screen_tex_pot < 0) {
 #ifdef __ANDROID__
+		/* GLES 1 only promises power-of-two textures. Many drivers take any
+		 * size without saying so in GL_EXTENSIONS, so ask the driver: a 3x3
+		 * texture is refused (GL_INVALID_VALUE) where sizes must be powers of 2. */
 		const char *ext = (const char *) glGetString(GL_EXTENSIONS);
-		screen_tex_pot = !(ext && (strstr(ext, "GL_OES_texture_npot") ||
-			strstr(ext, "GL_ARB_texture_non_power_of_two") || strstr(ext, "GL_IMG_texture_npot")));
+		GLuint probe;
+		GLenum err;
+		screen_tex_pot = 0;
+		if (!(ext && (strstr(ext, "GL_OES_texture_npot") ||
+				strstr(ext, "GL_ARB_texture_non_power_of_two") || strstr(ext, "GL_IMG_texture_npot")))) {
+			while (glGetError() != GL_NO_ERROR)
+				;
+			glGenTextures(1, &probe);
+			glBindTexture(GL_TEXTURE_2D, probe);
+			glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 3, 3, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+			err = glGetError();
+			glBindTexture(GL_TEXTURE_2D, 0);
+			glDeleteTextures(1, &probe);
+			screen_tex_pot = err != GL_NO_ERROR;
+		}
+		{
+			extern void platform_log(const char *fmt, ...);
+			platform_log("textures: %s", screen_tex_pot ? "power-of-two only (padded)" : "any size");
+		}
 #else
 		screen_tex_pot = 0;	/* desktop OpenGL 2.0+ */
 #endif

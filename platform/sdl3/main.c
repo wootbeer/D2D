@@ -372,6 +372,11 @@ int main(int argc, char **argv)
 		(const char *) glGetString(GL_RENDERER));
 #ifdef __ANDROID__
 	platform_log("GL extensions: %s", (const char *) glGetString(GL_EXTENSIONS));
+	{	/* settle now whether textures need power-of-two sizes (gr.c) */
+		extern int ogles_screen_tex_size(int w, int h, int *tw, int *th);
+		int tw, th;
+		ogles_screen_tex_size(1, 1, &tw, &th);
+	}
 #endif
 	/* GL state the engine expects to find already set: on Android it is set
 	 * by DescentView.initEgl() in Java, not by the C code. Without blending,
