@@ -94,7 +94,7 @@ static int wheel_clicks = 0;
 
 extern int topdown_active(void);
 
-static bool in_flight(void)
+bool platform_in_flight(void)
 {
 	return Function_mode == FMODE_GAME && !In_screen;
 }
@@ -104,8 +104,8 @@ static bool in_flight(void)
  * as in DOS Descent. Menus: a normal cursor that clicks. */
 static void update_mouse_capture(void)
 {
-	bool topdown = in_flight() && topdown_active();
-	bool want = in_flight() && !topdown && platform_mouse_flight;
+	bool topdown = platform_in_flight() && topdown_active();
+	bool want = platform_in_flight() && !topdown && platform_mouse_flight;
 
 	if (want != mouse_captured) {
 		SDL_SetWindowRelativeMouseMode(platform_window, want);
@@ -130,7 +130,7 @@ void platform_get_mouse(int *x, int *y)
 
 int platform_take_wheel(void)
 {
-	int w = wheel_clicks;
+	int w = wheel_clicks + gamepad_take_zoom();
 	wheel_clicks = 0;
 	return w;
 }
@@ -172,6 +172,7 @@ void platform_pump_events(void)
 				touch_dx += (int) ev.motion.xrel;
 				touch_dy += (int) ev.motion.yrel;
 			} else {
+				gamepad_mouse_used();
 				mouse_wx = ev.motion.x;
 				mouse_wy = ev.motion.y;
 				to_game_coords(ev.motion.x, ev.motion.y, &x, &y);
@@ -183,7 +184,8 @@ void platform_pump_events(void)
 			break;
 		case SDL_EVENT_MOUSE_BUTTON_DOWN:
 		case SDL_EVENT_MOUSE_BUTTON_UP:
-			if (in_flight()) {
+			gamepad_mouse_used();
+			if (platform_in_flight()) {
 				/* in flight: left = fire primary (Ctrl), right = fire secondary (Space) */
 				unsigned char sc = ev.button.button == SDL_BUTTON_LEFT ? 0x1D :
 								   ev.button.button == SDL_BUTTON_RIGHT ? 0x39 : 0;
@@ -201,9 +203,11 @@ void platform_pump_events(void)
 			}
 			break;
 		default:
+			gamepad_handle_event(&ev);
 			break;
 		}
 	}
+	gamepad_update();
 	busy = 0;
 }
 

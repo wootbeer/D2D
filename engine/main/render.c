@@ -357,6 +357,9 @@ fix Render_zoom = 0x9000;							//the player's zoom factor
 #ifndef NDEBUG
 ubyte object_rendered[MAX_OBJECTS];
 #endif
+#ifdef D2D_SDL3
+static int Topdown_rendering = 0;	//inside topdown_render_frame()
+#endif
 
 #define DEFAULT_RENDER_DEPTH 16
 int Render_depth=DEFAULT_RENDER_DEPTH;			//how many segments deep to render
@@ -583,6 +586,18 @@ void render_face(int segnum, int sidenum, int nv, short *vp, int tmap1, int tmap
 	//set light values for each vertex & build pointlist
 	{
 		int i;
+#ifdef D2D_SDL3
+		//Top-down: walls are seen nearly edge-on and their textures smear,
+		//so steep faces go black (slopes fade in). Doors and other sides
+		//with a wall on them stay visible.
+		fix td_scale = F1_0;
+		if (Topdown_rendering && Segments[segnum].sides[sidenum].wall_num == -1) {
+			fix ny = labs(norm->y);
+			td_scale = fixdiv(ny - F1_0/4, F1_0*35/100);
+			if (td_scale < 0) td_scale = 0;
+			if (td_scale > F1_0) td_scale = F1_0;
+		}
+#endif
 
 		face_light = fixmul(face_light,reflect);
 
@@ -603,6 +618,10 @@ void render_face(int segnum, int sidenum, int nv, short *vp, int tmap1, int tmap
 			//saturate at max value
 			if (uvl_copy[i].l > MAX_LIGHT)
 				uvl_copy[i].l = MAX_LIGHT;
+#ifdef D2D_SDL3
+			if (td_scale != F1_0)
+				uvl_copy[i].l = fixmul(uvl_copy[i].l, td_scale);
+#endif
 
 		}
 	}
@@ -2137,7 +2156,8 @@ done_rendering:
 
 #define TOPDOWN_CUT		i2f(6)		//clip plane height above the ship
 #define TOPDOWN_TELE	4		//camera distance multiplier (see below)
-#define TOPDOWN_DEPTH	i2f(160)	//don't draw further below the ship than this
+#define TOPDOWN_DEPTH	i2f(160)	//don't consider segments further below than this
+#define TOPDOWN_BELOW	i2f(40)		//clip plane below the ship: deeper is black
 
 typedef struct td_item { short num; fix dist; } td_item;
 
@@ -2236,10 +2256,21 @@ void topdown_render_frame(fix eye_offset)
 		glLoadIdentity();
 		glClipPlane(GL_CLIP_PLANE0, eq);
 		glEnable(GL_CLIP_PLANE0);
+
+		//...and a floor plane a little below the ship: deeper rooms and the
+		//walls running down to them stay black instead of smearing across
+		//the screen.
+		v.y = ship->pos.y - TOPDOWN_BELOW;
+		g3_rotate_point(&pt, &v);
+		eq[0] = 0; eq[1] = 0; eq[2] = 1; eq[3] = f2fl(pt.p3_vec.z);
+		glClipPlane(GL_CLIP_PLANE1, eq);
+		glEnable(GL_CLIP_PLANE1);
 	}
 
+	Topdown_rendering = 1;
 	for (i = 0; i < n_segs; i++)
 		render_segment(td_segs[i].num);
+	Topdown_rendering = 0;
 
 	//--- objects in those segments, far to near, the ship included
 	n_objs = 0;
@@ -2263,6 +2294,7 @@ void topdown_render_frame(fix eye_offset)
 	Topdown_draw_viewer = 0;
 
 	glDisable(GL_CLIP_PLANE0);
+	glDisable(GL_CLIP_PLANE1);
 
 	//--- remember where the ship is on screen, for mouse aiming
 	g3_rotate_point(&pt, &ship->pos);

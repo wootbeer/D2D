@@ -56,7 +56,8 @@ reachable (the rest are sealed areas such as robot spawner interiors).
    controls (screen-relative WASD, ship faces the mouse, mouse buttons
    fire), automatic height (middle of the current segment), E/Q lift
    through shafts, wheel zoom; first-person-only controls dropped (see
-   `engine/main/topdown.c`). **Next:** smoother height on ramps, layer-aware
+   `engine/main/topdown.c`). Since then: floor-following height with lift hints, steep walls drawn
+   black (no smearing), and a floor clip plane, plus gamepads (SDL3). **Next:** layer-aware
    cutaway (use the flatten tool's layers instead of a flat cut height),
    aim at robots above or below the ship, death camera from above.
 4. Robots and weapons constrained to 2D; level 1 playable start to exit.

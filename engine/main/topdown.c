@@ -1,11 +1,16 @@
 /*
  * D2D top-down controls.
  *
- * Movement is relative to the screen: W/Up moves toward the top of the
- * screen (world +Z), D/Right toward the right (world +X). The ship always
- * stays level and turns to face the mouse cursor, so the guns fire where
- * the player points. Height is held automatically at the middle of the
- * segment the ship is in; E and Q lift the ship up or down through shafts.
+ * Movement is relative to the screen: W/Up (or the left stick) moves toward
+ * the top of the screen (world +Z), D/Right toward the right (world +X). The
+ * ship always stays level and turns to face the mouse cursor or the right
+ * stick, so the guns fire where the player points.
+ *
+ * Height: the ship hovers a fixed distance above the floor under it (rays
+ * cast straight down and up find floor and ceiling), so ramps and steps are
+ * followed. Over a drop-off or a shaft (a segment open downward) it holds
+ * its height instead of falling in; E/Q (RB/LB) lift it up or down, and a
+ * HUD hint says when that is possible.
  *
  * Controls that make no sense from above are dropped: pitch, turn, bank,
  * slide, accelerate/reverse, cruise and rear view. Fire, flare, bomb,
@@ -13,6 +18,7 @@
  */
 #include <stdlib.h>
 #include <stdio.h>
+#include <math.h>
 
 #include "inferno.h"
 #include "game.h"
@@ -25,6 +31,10 @@
 #include "gameseg.h"
 #include "endlevel.h"
 #include "vecmat.h"
+#include "fvi.h"
+#include "wall.h"
+#include "gauges.h"
+#include "weapon.h"
 #include "topdown.h"
 
 int Topdown_enabled = 1;
@@ -34,6 +44,9 @@ int Topdown_ship_sx = -1, Topdown_ship_sy = -1;
 
 #define TOPDOWN_MIN_HEIGHT i2f(40)
 #define TOPDOWN_MAX_HEIGHT i2f(200)
+
+#define HOVER		i2f(10)		// height above the floor (corridors are ~20 tall)
+#define RAY_LEN		i2f(400)
 
 extern fix Cruise_speed;
 extern int Player_num;
@@ -54,7 +67,7 @@ int topdown_active(void)
 
 void topdown_filter_controls(void)
 {
-	int wheel;
+	int wheel, step;
 
 	if (!topdown_active())
 		return;
@@ -69,7 +82,7 @@ void topdown_filter_controls(void)
 	Controls.rear_view_down_state = 0;
 	Cruise_speed = 0;
 
-	// Mouse wheel and +/- on the keypad zoom the camera.
+	// Mouse wheel, keypad +/- and the gamepad D-pad zoom the camera.
 	wheel = platform_take_wheel();
 	Topdown_height -= wheel * i2f(10);
 	if (keyd_pressed[KEY_PADPLUS])
@@ -78,6 +91,12 @@ void topdown_filter_controls(void)
 		Topdown_height += FrameTime * 60;
 	if (Topdown_height < TOPDOWN_MIN_HEIGHT) Topdown_height = TOPDOWN_MIN_HEIGHT;
 	if (Topdown_height > TOPDOWN_MAX_HEIGHT) Topdown_height = TOPDOWN_MAX_HEIGHT;
+
+	// Gamepad weapon cycling (Y / B), queued by the platform layer.
+	while ((step = platform_take_weapon_cycle(0)) != 0)
+		do_weapon_select_step(0, step);
+	while ((step = platform_take_weapon_cycle(1)) != 0)
+		do_weapon_select_step(1, step);
 }
 
 static fix clamp1(fix v)
@@ -87,30 +106,115 @@ static fix clamp1(fix v)
 	return v;
 }
 
+// Cast a ray straight up or down from the ship; returns 1 and the y of the
+// wall it hits, 0 if it hits nothing within RAY_LEN.
+static int ray_y(object *obj, fix dy, fix *hit_y)
+{
+	fvi_query fq;
+	fvi_info hit;
+	vms_vector p1 = obj->pos;
+
+	p1.y += dy;
+	fq.p0 = &obj->pos;
+	fq.p1 = &p1;
+	fq.startseg = obj->segnum;
+	fq.rad = 0;
+	fq.thisobjnum = obj - Objects;
+	fq.ignore_obj_list = NULL;
+	fq.flags = 0;
+	if (find_vector_intersection(&fq, &hit) == HIT_WALL) {
+		*hit_y = hit.hit_pnt.y;
+		return 1;
+	}
+	return 0;
+}
+
+// Which ways out of this segment go up or down (open sides facing mostly
+// up or down that the ship can fly through)? bit 0 = up, bit 1 = down.
+static int vertical_openings(int segnum)
+{
+	segment *seg = &Segments[segnum];
+	vms_vector c, sc, d;
+	int side, ways = 0;
+
+	compute_segment_center(&c, seg);
+	for (side = 0; side < MAX_SIDES_PER_SEGMENT; side++) {
+		if (seg->children[side] < 0 || !(WALL_IS_DOORWAY(seg, side) & WID_FLY_FLAG))
+			continue;
+		compute_center_point_on_side(&sc, seg, side);
+		vm_vec_sub(&d, &sc, &c);
+		vm_vec_normalize_quick(&d);
+		if (d.y > F1_0 * 6 / 10) ways |= 1;
+		if (d.y < -F1_0 * 6 / 10) ways |= 2;
+	}
+	return ways;
+}
+
+static void lift_hint(int segnum)
+{
+	static int last_seg = -1, last_ways = 0;
+	static fix last_time = 0;
+	int ways;
+
+	if (segnum == last_seg)
+		return;
+	last_seg = segnum;
+	ways = vertical_openings(segnum);
+	if (ways && ways != last_ways && GameTime - last_time > i2f(3)) {
+		last_time = GameTime;
+		if (ways == 3)
+			HUD_init_message("Shaft: E / RB up, Q / LB down");
+		else if (ways == 1)
+			HUD_init_message("Way up: hold E / RB");
+		else
+			HUD_init_message("Way down: hold Q / LB");
+	}
+	last_ways = ways;
+}
+
 void topdown_flying_controls(object *obj)
 {
+	static fix hold_y;
+	static int hold_valid = 0, last_seg = -1;
 	vms_vector move, up = {0, F1_0, 0}, fvec;
-	int mx, mz, lift;
-	int x, y, dx, dy;
-	fix vy;
+	fix mx, mz, vy, target;
+	int lift, x, y, dx, dy;
+	float sx, sy;
+	int have_aim = 0;
 
 	if (Player_is_dead) {
 		vm_vec_zero(&obj->mtype.phys_info.rotthrust);
 		vm_vec_zero(&obj->mtype.phys_info.thrust);
+		hold_valid = 0;
 		return;
 	}
 	if ((obj->type != OBJ_PLAYER) || (obj->id != Player_num))
 		return;
 
-	// --- Aim: face the mouse cursor, stay level.
-	platform_get_mouse(&x, &y);
-	dx = x - Topdown_ship_sx;
-	dy = Topdown_ship_sy - y;
-	if (Topdown_ship_sx >= 0 && dx * dx + dy * dy > 9) {
-		fvec.x = i2f(dx);
+	// --- Aim: right stick if it's pushed, else the mouse (if it was the
+	// last thing used), else the direction of movement on a gamepad.
+	if (platform_gamepad_stick(1, &sx, &sy)) {
+		fvec.x = fl2f(sx);
 		fvec.y = 0;
-		fvec.z = i2f(dy);
-	} else {
+		fvec.z = fl2f(-sy);
+		have_aim = 1;
+	} else if (!platform_gamepad_in_use()) {
+		platform_get_mouse(&x, &y);
+		dx = x - Topdown_ship_sx;
+		dy = Topdown_ship_sy - y;
+		if (Topdown_ship_sx >= 0 && dx * dx + dy * dy > 9) {
+			fvec.x = i2f(dx);
+			fvec.y = 0;
+			fvec.z = i2f(dy);
+			have_aim = 1;
+		}
+	} else if (platform_gamepad_stick(0, &sx, &sy)) {
+		fvec.x = fl2f(sx);
+		fvec.y = 0;
+		fvec.z = fl2f(-sy);
+		have_aim = 1;
+	}
+	if (!have_aim) {
 		fvec = obj->orient.fvec;
 		fvec.y = 0;
 	}
@@ -120,24 +224,53 @@ void topdown_flying_controls(object *obj)
 	vm_vec_zero(&obj->mtype.phys_info.rotthrust);
 	vm_vec_zero(&obj->mtype.phys_info.rotvel);
 
-	// --- Move relative to the screen.
-	mx = (keyd_pressed[KEY_D] || keyd_pressed[KEY_RIGHT]) - (keyd_pressed[KEY_A] || keyd_pressed[KEY_LEFT]);
-	mz = (keyd_pressed[KEY_W] || keyd_pressed[KEY_UP]) - (keyd_pressed[KEY_S] || keyd_pressed[KEY_DOWN]);
-	move.x = i2f(mx);
+	// --- Move relative to the screen: keys plus the left stick.
+	mx = i2f((keyd_pressed[KEY_D] || keyd_pressed[KEY_RIGHT]) - (keyd_pressed[KEY_A] || keyd_pressed[KEY_LEFT]));
+	mz = i2f((keyd_pressed[KEY_W] || keyd_pressed[KEY_UP]) - (keyd_pressed[KEY_S] || keyd_pressed[KEY_DOWN]));
+	if (platform_gamepad_stick(0, &sx, &sy)) {
+		mx += fl2f(sx);
+		mz -= fl2f(sy);
+	}
+	move.x = mx;
 	move.y = 0;
-	move.z = i2f(mz);
-	if (mx || mz)
+	move.z = mz;
+	if (vm_vec_mag_quick(&move) > F1_0)
 		vm_vec_normalize(&move);
 	vm_vec_scale(&move, FrameTime);
 
-	// --- Height: lift keys in shafts, otherwise hold the segment's middle.
+	// --- Height.
+	if (obj->segnum != last_seg) {
+		last_seg = obj->segnum;
+		lift_hint(obj->segnum);
+	}
 	lift = keyd_pressed[KEY_E] - keyd_pressed[KEY_Q];
 	if (lift) {
 		vy = i2f(lift);
+		hold_y = obj->pos.y;
+		hold_valid = 1;
 	} else {
-		vms_vector c;
-		compute_segment_center(&c, &Segments[obj->segnum]);
-		vy = fixdiv(c.y - obj->pos.y, i2f(4)) - obj->mtype.phys_info.velocity.y / 8;
+		fix floor_y = 0, ceil_y = 0;
+		int has_floor = ray_y(obj, -RAY_LEN, &floor_y);
+		int has_ceil = ray_y(obj, RAY_LEN, &ceil_y);
+
+		if ((vertical_openings(obj->segnum) & 2) && hold_valid) {
+			// Over a drop: stay at this height until told to go down.
+			target = hold_y;
+		} else if (has_floor) {
+			fix hover = HOVER;
+			if (has_ceil && (ceil_y - floor_y) / 2 < hover)
+				hover = (ceil_y - floor_y) / 2;
+			target = floor_y + hover;
+		} else {
+			vms_vector c;
+			compute_segment_center(&c, &Segments[obj->segnum]);
+			target = c.y;
+		}
+		if (has_ceil && target > ceil_y - i2f(3))
+			target = ceil_y - i2f(3);
+		hold_y = target;
+		hold_valid = 1;
+		vy = fixdiv(target - obj->pos.y, i2f(4)) - obj->mtype.phys_info.velocity.y / 8;
 		vy = clamp1(vy);
 	}
 	move.y = fixmul(vy, FrameTime);
@@ -158,10 +291,10 @@ void topdown_flying_controls(object *obj)
 		static fix last = 0;
 		if (GameTime - last > F1_0 / 2) {
 			last = GameTime;
-			fprintf(stderr, "td: ft=%d keys=%d,%d pos=%d,%d,%d thrust=%d,%d,%d vel=%d,%d,%d\n", FrameTime, mx, mz,
+			fprintf(stderr, "td: seg=%d pos=%d,%d,%d vel=%d,%d,%d target_y=%d\n", obj->segnum,
 				obj->pos.x >> 16, obj->pos.y >> 16, obj->pos.z >> 16,
-				obj->mtype.phys_info.thrust.x, obj->mtype.phys_info.thrust.y, obj->mtype.phys_info.thrust.z,
-				obj->mtype.phys_info.velocity.x, obj->mtype.phys_info.velocity.y, obj->mtype.phys_info.velocity.z);
+				obj->mtype.phys_info.velocity.x >> 16, obj->mtype.phys_info.velocity.y >> 16,
+				obj->mtype.phys_info.velocity.z >> 16, hold_y >> 16);
 		}
 	}
 }

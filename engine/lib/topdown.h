@@ -27,5 +27,10 @@ void topdown_flying_controls(object *obj);	// replaces read_flying_controls()
 // Supplied by the platform layer.
 void platform_get_mouse(int *x, int *y);	// game-screen pixels
 int platform_take_wheel(void);			// wheel clicks since last call
+int platform_take_weapon_cycle(int secondary);	// queued gamepad weapon steps: +1, -1 or 0
+// Gamepad stick 0 = left (move), 1 = right (aim): returns 1 when pushed past
+// the dead zone, with x right / y down in -1..1.
+int platform_gamepad_stick(int stick, float *x, float *y);
+int platform_gamepad_in_use(void);		// gamepad used more recently than the mouse
 
 #endif

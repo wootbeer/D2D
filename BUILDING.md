@@ -72,26 +72,34 @@ Plus Descent's own switches (`-nosound`, `-nomusic`, ...).
 
 Top-down (the default):
 
-| Input | Action |
-|---|---|
-| W A S D / arrow keys | move up / left / down / right on screen |
-| mouse | aim: the ship turns to face the cursor |
-| left button / Ctrl | fire primary |
-| right button / Space | fire secondary |
-| E / Q | lift up / down (shafts between floors) |
-| mouse wheel, keypad + / − | zoom the camera |
-| F | flare |
-| B | drop bomb |
-| 1–5, 6–0 | select primary / secondary weapon |
-| Tab | automap |
-| Esc | game menu |
+| Keyboard / mouse | Gamepad | Action |
+|---|---|---|
+| W A S D / arrows | left stick | move up / left / down / right on screen |
+| mouse | right stick | aim (the ship turns to face it) |
+| left button / Ctrl | RT | fire primary |
+| right button / Space | LT | fire secondary |
+| E / Q | RB / LB | lift up / down |
+| wheel, keypad + / − | D-pad up / down | zoom |
+| 1–5, 6–0 | Y, D-pad ← → / B | primary / secondary weapon |
+| F | A | flare |
+| B | X | drop bomb |
+| Tab | Back | automap |
+| Esc | Start | game menu |
+
+In menus the gamepad's D-pad or left stick moves, A selects and B goes
+back. Gamepads can be plugged in at any time.
+
+The ship hovers above the floor and follows ramps and steps by itself.
+Where the level continues up or down (a shaft, or a room open to a floor
+below) it holds its height instead of falling, and the HUD says
+"Way down: hold Q / LB" (or up / E / RB). Level 1, for example, carries
+on through the floor of the first room.
 
 Single player only: the menus have no Multiplayer or View Demo, and
 Options is sound volume, brightness and video detail.
 
-Height is held automatically at the middle of the passage, so there is no
-pitch, turn, bank, slide, accelerate/reverse, cruise or rear view in
-top-down mode; those bindings are ignored. With `-firstperson` all of
+There is no pitch, turn, bank, slide, accelerate/reverse, cruise or rear
+view in top-down mode; those bindings are ignored. With `-firstperson` all of
 Descent's default controls work as before (Options → Customize), and the
 mouse is captured and steers.
 
