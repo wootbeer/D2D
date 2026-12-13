@@ -33,7 +33,6 @@ static unsigned char *song = NULL;	/* unscaled MIDI */
 static unsigned int song_len = 0;
 static int music_volume = 64;		/* 0..127 */
 static int applied_volume = -1;		/* volume baked into the open file */
-static SDL_TimerID loop_timer = 0;
 
 static unsigned int read_var(const unsigned char *b, unsigned int len, unsigned int *i)
 {
@@ -147,16 +146,35 @@ static int open_song(unsigned int from_ms)
 	return 0;
 }
 
-static Uint32 SDLCALL loop_check(void *userdata, SDL_TimerID id, Uint32 interval)
+/* Called from the game thread (platform_pump_events) about once a second:
+ * a looping song that is no longer playing starts again. MCI's sequencer
+ * doesn't always report "stopped" at the end (it can sit at the end in
+ * another mode), so anything but "playing" counts; near the end it
+ * restarts from the top, otherwise it carries on where it is. */
+void platform_music_poll(void)
 {
-	char mode[32] = "";
-	(void) userdata; (void) id;
-	if (music_open && music_loop && !music_paused) {
-		mciSendStringA("status d2dmusic mode", mode, sizeof(mode), NULL);
-		if (!SDL_strcmp(mode, "stopped"))
-			mciSendStringA("play d2dmusic from 0", NULL, 0, NULL);
-	}
-	return interval;
+	static Uint64 last;
+	char mode[32] = "", pos[32] = "", len[32] = "";
+	unsigned long p, l;
+	Uint64 now = SDL_GetTicks();
+
+	if (now - last < 1000)
+		return;
+	last = now;
+	if (!music_open || !music_loop || music_paused)
+		return;
+	if (mciSendStringA("status d2dmusic mode", mode, sizeof(mode), NULL) != 0)
+		return;
+	if (!SDL_strcmp(mode, "playing") || !SDL_strcmp(mode, "seeking"))
+		return;
+	mciSendStringA("status d2dmusic position", pos, sizeof(pos), NULL);
+	mciSendStringA("status d2dmusic length", len, sizeof(len), NULL);
+	p = strtoul(pos, NULL, 10);
+	l = strtoul(len, NULL, 10);
+	if (l == 0 || p + 1500 >= l)
+		mciSendStringA("play d2dmusic from 0", NULL, 0, NULL);
+	else
+		mciSendStringA("play d2dmusic", NULL, 0, NULL);
 }
 
 void hmp_stop(hmp_file *hmp)
@@ -191,8 +209,8 @@ void hmp_setvolume(hmp_file *hmp, int volume)
 			mciSendStringA("pause d2dmusic", NULL, 0, NULL);
 		music_paused = true;
 	} else if (volume == applied_volume) {
-		if (music_paused)
-			mciSendStringA("resume d2dmusic", NULL, 0, NULL);
+		if (music_paused)		/* "play" works on every device, "resume" not */
+			mciSendStringA("play d2dmusic", NULL, 0, NULL);
 		music_paused = false;
 	} else {				/* new volume: re-bake, carry on */
 		char pos[32] = "";
@@ -221,14 +239,13 @@ int hmp_play(hmp_file *hmp, bool loop)
 		}
 	} else if (open_song(0) != 0)
 		return -1;
-	if (!loop_timer)
-		loop_timer = SDL_AddTimer(1000, loop_check, NULL);
 	return 0;
 }
 
 #else   /* no system MIDI synthesizer: silent for now */
 
 void platform_music_kill(void) { }
+void platform_music_poll(void) { }
 void hmp_stop(hmp_file *hmp) { (void) hmp; }
 void hmp_setvolume(hmp_file *hmp, int volume) { (void) hmp; (void) volume; }
 int hmp_play(hmp_file *hmp, bool loop) { (void) hmp; (void) loop; return 0; }

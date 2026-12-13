@@ -109,8 +109,8 @@ label marks each way up that leads to another area; ways down are taken
 automatically and are not marked.
 
 Doors in walls are drawn flat as coloured strips: blue, red or gold for
-key doors, amber for the rest. Secret doors look like the wall around
-them.
+key doors, amber for the rest. Walls you shoot open are light grey and
+secret doors a faint grey.
 
 Robots, shots and pickups above or below the cut-away are drawn whole
 when the ship has a clear line of sight to them.

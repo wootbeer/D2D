@@ -149,6 +149,7 @@ void platform_pump_events(void)
 	if (busy)
 		return;
 	busy = 1;
+	platform_music_poll();
 	update_mouse_capture();
 	while (SDL_PollEvent(&ev)) {
 		switch (ev.type) {

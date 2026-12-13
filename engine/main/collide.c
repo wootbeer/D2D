@@ -1056,7 +1056,22 @@ void collide_robot_and_player( object * robot, object * player, vms_vector *coll
 		multi_robot_request_change(robot, player->id);
 #endif
 
+#ifdef D2D_SDL3
+	//Pushing against a robot collides with it every frame: play the
+	//bump at most four times a second for the same robot.
+	{
+		static fix last_time;
+		static int last_robot = -1;
+		int rnum = robot - Objects;
+		if (rnum != last_robot || GameTime - last_time >= F1_0/4 || GameTime < last_time) {
+			digi_link_sound_to_pos( SOUND_ROBOT_HIT_PLAYER, player->segnum, 0, collision_point, 0, F1_0 );
+			last_robot = rnum;
+			last_time = GameTime;
+		}
+	}
+#else
 	digi_link_sound_to_pos( SOUND_ROBOT_HIT_PLAYER, player->segnum, 0, collision_point, 0, F1_0 );
+#endif
 	bump_two_objects(robot, player, 1);
 	return; 
 }
