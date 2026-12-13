@@ -298,6 +298,7 @@ COPYRIGHT 1993-1998 PARALLAX SOFTWARE CORPORATION.  ALL RIGHTS RESERVED.
 static char rcsid[] = "$Id: render.c 2.5 1995/12/19 15:31:36 john Exp $";
 #pragma on (unreferenced)
 
+#include <stdio.h>
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -309,6 +310,7 @@ static char rcsid[] = "$Id: render.c 2.5 1995/12/19 15:31:36 john Exp $";
 #include "texmap.h"
 #include "mono.h"
 #include "render.h"
+#include "fvi.h"
 #include "game.h"
 #include "object.h"
 #include "laser.h"
@@ -588,10 +590,12 @@ void render_face(int segnum, int sidenum, int nv, short *vp, int tmap1, int tmap
 		int i;
 #ifdef D2D_SDL3
 		//Top-down: walls are seen nearly edge-on and their textures smear,
-		//so steep faces go black (slopes fade in). Doors and other sides
-		//with a wall on them stay visible.
+		//so steep faces go black (slopes fade in). Doors and blastable
+		//walls stay lit so they can be found.
 		fix td_scale = F1_0;
-		if (Topdown_rendering && Segments[segnum].sides[sidenum].wall_num == -1) {
+		int td_wall = Segments[segnum].sides[sidenum].wall_num;
+		if (Topdown_rendering && (td_wall == -1 ||
+			(Walls[td_wall].type != WALL_DOOR && Walls[td_wall].type != WALL_BLASTABLE))) {
 			fix ny = labs(norm->y);
 			td_scale = fixdiv(ny - F1_0/4, F1_0*35/100);
 			if (td_scale < 0) td_scale = 0;
@@ -2282,29 +2286,114 @@ void topdown_render_frame(fix eye_offset)
 		render_segment(td_segs[i].num);
 	Topdown_rendering = 0;
 
-	//--- objects in those segments, far to near, the ship included
+	//--- objects near the ship, far to near, the ship included. Robots,
+	//--- shots and pickups above the cut (or deep below) would be clipped
+	//--- away and seem to appear out of nowhere, so those are drawn whole
+	//--- when the ship has a clear line of sight to them.
 	n_objs = 0;
-	for (i = 0; i < n_segs; i++) {
+	for (s = 0; s <= Highest_segment_index; s++) {
+		segment *seg = &Segments[s];
 		int o;
-		for (o = Segments[td_segs[i].num].objects; o != -1; o = Objects[o].next) {
+		if (seg->objects == -1)
+			continue;
+		for (o = seg->objects; o != -1; o = Objects[o].next) {
+			object *obj = &Objects[o];
+			int whole = 0;
 			if (n_objs >= MAX_OBJECTS)
 				break;
-			if (Objects[o].type == OBJ_NONE || (Objects[o].flags & OF_ATTACHED))
+			if (obj->type == OBJ_NONE || (obj->flags & OF_ATTACHED))
 				continue;
-			td_objs[n_objs].num = o;
-			td_objs[n_objs].dist = vm_vec_dist_quick(&Objects[o].pos, &Viewer_eye);
+			if (labs(obj->pos.x - ship->pos.x) > reach || labs(obj->pos.z - ship->pos.z) > reach)
+				continue;
+			// Partly or wholly outside the band that is drawn: show it
+			// whole if the ship can see it, otherwise not at all (a model
+			// cut through by the clip planes shows its insides).
+			if (obj != ship && (obj->pos.y + obj->size > cut_y || obj->pos.y - obj->size < ship->pos.y - TOPDOWN_BELOW)) {
+				fvi_query fq;
+				fvi_info hit;
+				if (obj->type != OBJ_ROBOT && obj->type != OBJ_WEAPON && obj->type != OBJ_POWERUP &&
+					obj->type != OBJ_HOSTAGE && obj->type != OBJ_FIREBALL && obj->type != OBJ_CNTRLCEN)
+					continue;
+				if (labs(obj->pos.y - ship->pos.y) > TOPDOWN_DEPTH)
+					continue;
+				fq.p0 = &ship->pos;
+				fq.startseg = ship->segnum;
+				fq.p1 = &obj->pos;
+				fq.rad = 0;
+				fq.thisobjnum = ship - Objects;
+				fq.ignore_obj_list = NULL;
+				fq.flags = FQ_TRANSWALL;
+				if (find_vector_intersection(&fq, &hit) != HIT_NONE)
+					continue;
+				whole = 1;
+				if (getenv("D2D_DEBUG_TOPDOWN") && (FrameCount % 200) == 0)
+					fprintf(stderr, "td: whole object %d type %d id %d y %d\n", o, obj->type, obj->id, f2i(obj->pos.y - ship->pos.y));
+			}
+			td_objs[n_objs].num = o | (whole ? 0x4000 : 0);
+			td_objs[n_objs].dist = vm_vec_dist_quick(&obj->pos, &Viewer_eye);
 			n_objs++;
 		}
 	}
 	qsort(td_objs, n_objs, sizeof(td_item), td_far_first);
 
 	Topdown_draw_viewer = 1;
-	for (i = 0; i < n_objs; i++)
-		do_render_object(td_objs[i].num);
+	for (i = 0; i < n_objs; i++) {
+		int whole = td_objs[i].num & 0x4000;
+		if (whole) {
+			glDisable(GL_CLIP_PLANE0);
+			glDisable(GL_CLIP_PLANE1);
+		}
+		do_render_object(td_objs[i].num & 0x3fff);
+		if (whole) {
+			glEnable(GL_CLIP_PLANE0);
+			glEnable(GL_CLIP_PLANE1);
+		}
+	}
 	Topdown_draw_viewer = 0;
 
 	glDisable(GL_CLIP_PLANE0);
 	glDisable(GL_CLIP_PLANE1);
+
+	//--- markers for the ways up and down from the ship's level: open
+	//--- floors / ceilings (and doors in them) of segments at its height.
+	Topdown_num_markers = 0;
+	for (i = 0; i < n_segs && Topdown_num_markers < TOPDOWN_MAX_MARKERS; i++) {
+		segment *seg = &Segments[td_segs[i].num];
+		fix miny = F1_0 * 0x7fff, maxy = -F1_0 * 0x7fff;
+		int v, side;
+		for (v = 0; v < MAX_VERTICES_PER_SEGMENT; v++) {
+			fix y = Vertices[seg->verts[v]].y;
+			if (y < miny) miny = y;
+			if (y > maxy) maxy = y;
+		}
+		if (maxy < ship->pos.y - i2f(4) || miny > ship->pos.y + i2f(4))
+			continue;
+		for (side = 0; side < MAX_SIDES_PER_SEGMENT; side++) {
+			vms_vector sc;
+			int dir = topdown_side_vertical(td_segs[i].num, side, &sc), k, sx, sy;
+			if (!dir || (dir == 1 && sc.y < ship->pos.y) || (dir == 2 && sc.y > ship->pos.y))
+				continue;
+			sc.y = ship->pos.y;		// mark it at the ship's level
+			g3_rotate_point(&pt, &sc);
+			g3_project_point(&pt);
+			if (pt.p3_flags & PF_OVERFLOW)
+				continue;
+			sx = f2i(pt.p3_sx);
+			sy = f2i(pt.p3_sy);
+			if (sx < 0 || sy < 0 || sx >= grd_curcanv->cv_bitmap.bm_w || sy >= grd_curcanv->cv_bitmap.bm_h)
+				continue;
+			for (k = 0; k < Topdown_num_markers; k++)
+				if (Topdown_markers[k].dir == dir && abs(Topdown_markers[k].x - sx) < 90 &&
+					abs(Topdown_markers[k].y - sy) < 90)
+					break;
+			if (k < Topdown_num_markers || Topdown_num_markers >= TOPDOWN_MAX_MARKERS)
+				continue;
+			Topdown_markers[k].x = sx;
+			Topdown_markers[k].y = sy;
+			Topdown_markers[k].dir = dir;
+			Topdown_num_markers++;
+		}
+	}
 
 	//--- remember where the ship is on screen, for mouse aiming
 	g3_rotate_point(&pt, &ship->pos);

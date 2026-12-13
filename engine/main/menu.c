@@ -461,6 +461,11 @@ void do_option(int select)
 #ifdef EDITOR
 		if (!SafetyCheck()) break;
 #endif
+#ifdef D2D_SDL3
+		// Q is also the "fly down" key, so a stray press shouldn't quit.
+		if (nm_messagebox(NULL, 2, TXT_YES, TXT_NO, "Quit D2D?") != 0)
+			break;
+#endif
 		gr_palette_fade_out(gr_palette, 32, 0);
 		Function_mode = FMODE_EXIT;
 		break;

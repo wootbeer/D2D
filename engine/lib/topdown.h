@@ -21,6 +21,12 @@ extern int Topdown_ship_sx, Topdown_ship_sy;
 
 int topdown_active(void);
 void topdown_aim(object *obj, vms_vector *pos, int segnum, vms_vector *dir);
+int topdown_side_vertical(int segnum, int side, vms_vector *centre);
+typedef struct { short x, y; short dir; } Topdown_marker;	// dir 1 up, 2 down
+#define TOPDOWN_MAX_MARKERS 16
+extern Topdown_marker Topdown_markers[TOPDOWN_MAX_MARKERS];
+extern int Topdown_num_markers;
+void topdown_draw_markers(void);		// from draw_hud()
 void topdown_render_frame(fix eye_offset);	// render.c
 void topdown_filter_controls(void);		// end of controls_read_all()
 void topdown_flying_controls(object *obj);	// replaces read_flying_controls()

@@ -74,7 +74,9 @@ Top-down (the default):
 
 | Keyboard / mouse | Gamepad | Action |
 |---|---|---|
-| W A S D / arrows | left stick | move up / left / down / right on screen |
+| W / S, arrows ↑ ↓ | | fly forward / back (the way the ship faces) |
+| A / D, arrows ← → | | strafe left / right |
+| | left stick | move up / left / down / right on screen |
 | mouse | right stick | aim (the ship turns to face it) |
 | left button / Ctrl | RT | fire primary |
 | right button / Space | LT | fire secondary |
@@ -90,14 +92,24 @@ Top-down (the default):
 In menus the gamepad's D-pad or left stick moves, A selects and B goes
 back. Gamepads can be plugged in at any time.
 
+With `-screenmove`, W A S D move up / left / down / right on the screen
+instead.
+
 The ship hovers above the floor and follows ramps and steps by itself.
 Where the level continues up or down (a shaft, or a room open to a floor
 below) it holds its height instead of falling, and the HUD says
 "Way down: hold Q / LB" (or up / E / RB). Level 1, for example, carries
 on through the floor of the first room. Doors set in a floor or ceiling
 open when the ship flies into them: the HUD says "Door below: hold Q / LB"
-(or above / E / RB). When an opening or door in a wall sits higher or
+(or above / E / RB). The map also marks the ways up and down at the
+ship's level with blinking "E: UP" / "Q: DOWN" labels. When an opening or door in a wall sits higher or
 lower than the ship, flying at it lifts or lowers the ship to line up.
+
+Robots, shots and pickups above or below the cut-away are drawn whole
+when the ship has a clear line of sight to them.
+
+Abort Game (Esc menu) goes back to the main menu. Quit and the window's
+close button ask first.
 
 Shots aim themselves up or down at a robot near the aim line (within
 about 15° left or right), since the view gives no way to aim vertically.

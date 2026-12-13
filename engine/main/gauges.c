@@ -2333,6 +2333,9 @@ void hud_show_kill_list()
 //draw all the things on the HUD
 void draw_hud()
 {
+#ifdef D2D_SDL3
+	topdown_draw_markers();
+#endif
 	//	Show score so long as not in rearview
 	if ( !Rear_view && Cockpit_mode!=CM_REAR_VIEW && Cockpit_mode!=CM_STATUS_BAR) {
 		hud_show_score();

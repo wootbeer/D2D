@@ -936,7 +936,17 @@ fix fuelcen_give_fuel(segment *segp, fix MaxAmountCanTake )
 //				Station[segp->value].Capacity -= amount;
 //			}
 
+#ifdef D2D_SDL3
+		{	// Once a quarter second, as in Descent 2, not every frame.
+			static fix last_play_time = 0;
+			if (last_play_time + F1_0/4 < GameTime || last_play_time > GameTime) {
+				last_play_time = GameTime;
+				digi_play_sample( SOUND_REFUEL_STATION_GIVING_FUEL, F1_0/2 );
+			}
+		}
+#else
 		digi_play_sample( SOUND_REFUEL_STATION_GIVING_FUEL, F1_0/2 );
+#endif
 
 		#ifdef NETWORK
 		if (Game_mode & GM_MULTI)

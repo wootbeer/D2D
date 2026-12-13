@@ -1947,3 +1947,15 @@ int find_descent_cd()
 }
 
 #endif
+
+#ifdef D2D_SDL3
+// The window's close button, after the player said yes: save settings and
+// leave from wherever the game is (menus or mid-level).
+void d2d_quit_now(void)
+{
+	extern void platform_clean_exit(void);
+	WriteConfigFile();
+	platform_clean_exit();
+	exit(0);
+}
+#endif

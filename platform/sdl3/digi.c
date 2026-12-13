@@ -377,6 +377,7 @@ static char rcsid[] = "$Id: digi.c 2.5 1996/01/05 16:51:51 john Exp $";
 #include "no_sos.h" //Added by KRB
 //*************************************************
 #include "kconfig.h"
+#include "topdown.h"
 
 #define DIGI_PAUSE_BROKEN 1		//if this is defined, don't pause MIDI songs
 
@@ -428,6 +429,7 @@ typedef struct mix_voice {
 	float pan;			// -1 (left) .. 1 (right)
 	int playing;
 	int paused;
+	int loop;			// restart at the end (sounds that play forever)
 } mix_voice;
 static mix_voice voices[_MAX_VOICES];
 static SDL_AudioStream *audio_stream = NULL;
@@ -453,19 +455,29 @@ static void SDLCALL mix_callback(void *userdata, SDL_AudioStream *stream, int ad
 				continue;
 			l = vc->gain * (vc->pan > 0 ? 1.0f - vc->pan : 1.0f);
 			r = vc->gain * (vc->pan < 0 ? 1.0f + vc->pan : 1.0f);
-			for (i = 0; i < n && vc->pos < vc->length; i++, vc->pos++) {
-				float smp = ((int) vc->data[vc->pos] - 128) / 128.0f;
+			for (i = 0; i < n; i++, vc->pos++) {
+				float smp;
+				if (vc->pos >= vc->length) {
+					if (!vc->loop || vc->length <= 0)
+						break;
+					vc->pos = 0;
+				}
+				smp = ((int) vc->data[vc->pos] - 128) / 128.0f;
 				buf[2 * i] += smp * l;
 				buf[2 * i + 1] += smp * r;
 			}
-			if (vc->pos >= vc->length) {
+			if (vc->pos >= vc->length && !vc->loop) {
 				vc->playing = 0;
 				sound_done[v] = true;
 			}
 		}
+		// Some headroom, then a soft limit instead of hard clipping when
+		// many sounds play at once.
 		for (i = 0; i < 2 * n; i++) {
-			if (buf[i] > 1.0f) buf[i] = 1.0f;
-			else if (buf[i] < -1.0f) buf[i] = -1.0f;
+			float x = buf[i] * 0.7f;
+			if (x > 3.0f) x = 3.0f;
+			else if (x < -3.0f) x = -3.0f;
+			buf[i] = x * (27.0f + x * x) / (27.0f + 9.0f * x * x);
 		}
 		SDL_PutAudioStreamData(stream, buf, (int) (sizeof(float) * 2 * n));
 		frames -= n;
@@ -475,7 +487,7 @@ static void SDLCALL mix_callback(void *userdata, SDL_AudioStream *stream, int ad
 static void voice_stop(int h)  { SDL_LockAudioStream(audio_stream); voices[h].playing = 0; voices[h].paused = 0; SDL_UnlockAudioStream(audio_stream); }
 static void voice_pause(int h) { SDL_LockAudioStream(audio_stream); voices[h].paused = 1; SDL_UnlockAudioStream(audio_stream); }
 static void voice_play(int h)  { SDL_LockAudioStream(audio_stream); voices[h].paused = 0; voices[h].playing = voices[h].data != NULL && voices[h].pos < voices[h].length; SDL_UnlockAudioStream(audio_stream); }
-static void voice_set(int h, const ubyte *data, int len) { SDL_LockAudioStream(audio_stream); voices[h].data = data; voices[h].length = len; voices[h].pos = 0; voices[h].playing = 0; voices[h].paused = 0; SDL_UnlockAudioStream(audio_stream); }
+static void voice_set(int h, const ubyte *data, int len) { SDL_LockAudioStream(audio_stream); voices[h].data = data; voices[h].length = len; voices[h].pos = 0; voices[h].playing = 0; voices[h].paused = 0; voices[h].loop = 0; SDL_UnlockAudioStream(audio_stream); }
 static void voice_volume(int h, float g) { voices[h].gain = g < 0 ? 0 : g > 1 ? 1 : g; }
 static void voice_pan(int h, int permille) { voices[h].pan = permille / 1000.0f; }
 
@@ -664,9 +676,44 @@ int digi_is_channel_playing(int c) {
 }
 
 
+// Pick a voice: a free one if there is one, otherwise the oldest one-shot
+// sound; looping sounds attached to objects are only taken as a last resort.
+static int pick_voice(void)
+{
+	int i, h, oldest = -1;
+	for (i = 0; i < num_sl_objects; i++) {
+		h = (next_handle + i) % num_sl_objects;
+		if (sound_done[h] || !voices[h].playing)
+			return h;
+	}
+	for (i = 0; i < num_sl_objects; i++) {
+		if (sound_obj_ptrs[i] == NULL && (oldest < 0 || sound_start_times[i] < sound_start_times[oldest]))
+			oldest = i;
+	}
+	return oldest >= 0 ? oldest : next_handle;
+}
+
+// At PC frame rates code that starts a sound every frame (the energy
+// center, for one) would stack hundreds of copies; the DOS game ran at
+// about 30 fps at best. Skip a one-shot sound if the same one started
+// less than a DOS frame ago.
+static int recently_started(int soundnum)
+{
+	int i;
+	fix now = timer_get_fixed_seconds();
+	for (i = 0; i < num_sl_objects; i++) {
+		if (sound_nums[i] == soundnum && !sound_done[i] && sound_obj_ptrs[i] == NULL &&
+			now - sound_start_times[i] < F1_0 / 30 && now >= sound_start_times[i])
+			return 1;
+	}
+	return 0;
+}
+
 int digi_start_sound(_SOS_START_SAMPLE *sampledata, int soundnum) {
 	int pan, retval;
 
+	next_handle = pick_voice();
+	voice_stop(next_handle);
 	sound_done[next_handle] = false;
 	if (sound_obj_ptrs[next_handle] != NULL) {
 		sound_obj_ptrs[next_handle]->handle = -1;
@@ -674,14 +721,14 @@ int digi_start_sound(_SOS_START_SAMPLE *sampledata, int soundnum) {
 		sound_obj_ptrs[next_handle] = NULL;
 	}
 	sound_nums[next_handle] = soundnum;
-	voice_volume(next_handle, 
-			((float) digi_volume / _DIGI_MAX_VOLUME) *
-			((float) sampledata->wVolume / _DIGI_MAX_VOLUME));
+	// wVolume already includes the sound-effects volume setting.
+	voice_volume(next_handle, (float) sampledata->wVolume / _DIGI_MAX_VOLUME);
 	pan = (((sampledata->wSamplePanLocation * 2000) / 0xffff) - 1000);
 	
 	voice_pan(next_handle, pan);
 	
 	voice_set(next_handle, GameSounds[soundnum].data, GameSounds[soundnum].length);
+	voices[next_handle].loop = sampledata->wLoopCount == -1;
 	voice_play(next_handle);
 	sound_start_times[next_handle] = timer_get_fixed_seconds();
 	retval = next_handle++;
@@ -703,7 +750,13 @@ int digi_is_sound_playing(int soundno) {
 		return 0;
 	}
 
-	return sound_done[soundno];
+	{
+		int i;
+		for (i = 0; i < num_sl_objects; i++)
+			if (sound_nums[i] == soundno && !sound_done[i])
+				return 1;
+	}
+	return 0;
 }
 
 void digi_play_sample_once(int soundno, fix max_volume) {
@@ -725,6 +778,14 @@ void digi_play_sample_once(int soundno, fix max_volume) {
 		return;
 	}
 
+	{	// "once": stop any copy of this sound that is still playing
+		int i;
+		for (i = 0; i < num_sl_objects; i++)
+			if (sound_nums[i] == soundno && !sound_done[i] && sound_obj_ptrs[i] == NULL) {
+				voice_stop(i);
+				sound_done[i] = true;
+			}
+	}
 	memset(&sSOSSampleData, 0, sizeof(_SOS_START_SAMPLE));
 	sSOSSampleData.wLoopCount = 0x00;
 	sSOSSampleData.wChannel = _CENTER_CHANNEL;
@@ -761,6 +822,8 @@ void digi_play_sample(int soundno, fix max_volume) {
 		return;
 	}
 
+	if (recently_started(soundno))
+		return;
 	//mprintf( (0, "Playing sample of length %d\n", snd->length ));
 	memset(&sSOSSampleData, 0, sizeof(_SOS_START_SAMPLE));
 	sSOSSampleData.wLoopCount = 0x00;
@@ -799,6 +862,8 @@ void digi_play_sample_3d(int soundno, int angle, int volume, int no_dups) {
 	}
 
 	if (volume < 10) return;
+	if (recently_started(soundno))
+		return;
 
 	memset(&sSOSSampleData, 0, sizeof(_SOS_START_SAMPLE));
 	sSOSSampleData.wLoopCount = 0x00;
@@ -896,6 +961,12 @@ void digi_get_sound_loc(vms_matrix *listener, vms_vector *listener_pos, int list
 			if (*volume > 0) {
 				angle_from_ear = vm_vec_delta_ang_norm(&listener->rvec, &vector_to_sound,
 													   &listener->uvec);
+				if (topdown_active()) {
+					// The camera looks straight down with screen right =
+					// world +x: pan by that, not by where the ship points.
+					static vms_vector right = {F1_0, 0, 0}, up = {0, F1_0, 0};
+					angle_from_ear = vm_vec_delta_ang_norm(&right, &vector_to_sound, &up);
+				}
 				fix_sincos(angle_from_ear, &sinang, &cosang);
 				if (Config_channels_reversed) cosang *= -1;
 				*pan = (cosang + F1_0) / 2;
@@ -1164,13 +1235,13 @@ void digi_sync_sounds() {
 			oldvolume = SoundObjects[i].volume;
 			oldpan = SoundObjects[i].pan;
 
-			if (sound_done[SoundObjects[i].handle]) {
+			if (SoundObjects[i].handle != -1 && sound_done[SoundObjects[i].handle]) {
 				SoundObjects[i].flags &= ~SOF_PLAYING;
 			}
 			if (!(SoundObjects[i].flags & SOF_PLAY_FOREVER)) {
 				// Check if its done.
 				if (SoundObjects[i].flags & SOF_PLAYING && SoundObjects[i].handle != -1) {
-					if (digi_is_channel_playing(SoundObjects[i].handle)) {
+					if (!digi_is_channel_playing(SoundObjects[i].handle)) {
 						voice_stop(SoundObjects[i].handle);
 						sound_done[SoundObjects[i].handle] = true;
 						SoundObjects[i].flags = 0;    // Mark as dead, so some other sound can use this sound
@@ -1180,6 +1251,7 @@ void digi_sync_sounds() {
 				}
 			} else if (SoundObjects[i].handle != -1 && sound_done[SoundObjects[i].handle]) {
 				voice_set(SoundObjects[i].handle, GameSounds[SoundObjects[i].soundnum].data, GameSounds[SoundObjects[i].soundnum].length);
+				voices[SoundObjects[i].handle].loop = 1;
 				voice_play(SoundObjects[i].handle);
 				sound_done[SoundObjects[i].handle] = false;
 				SoundObjects[i].flags |= SOF_PLAYING;
@@ -1235,9 +1307,9 @@ void digi_sync_sounds() {
 						digi_start_sound_object(i);
 					}
 					else if (SoundObjects[i].handle != -1) {
-						voice_volume(SoundObjects[i].handle, 
+						voice_volume(SoundObjects[i].handle,
 								((float) digi_volume / _DIGI_MAX_VOLUME) *
-								((float) SoundObjects[i].volume / _DIGI_MAX_VOLUME));
+								((float) SoundObjects[i].volume / F1_0));
 					}
 				}
 			}

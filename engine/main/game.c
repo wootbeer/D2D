@@ -3641,7 +3641,11 @@ void ReadControls() {
 #endif
 
 			Game_aborted = 1;
+#ifdef D2D_SDL3
+			Function_mode = FMODE_MENU;	// same as Esc: no instant quit
+#else
 			Function_mode = FMODE_EXIT;
+#endif
 			break;
 
 #ifdef SHAREWARE

@@ -35,6 +35,8 @@
 #include "wall.h"
 #include "gauges.h"
 #include "weapon.h"
+#include "gamefont.h"
+#include "gr.h"
 #include "topdown.h"
 
 int Topdown_enabled = 1;
@@ -196,6 +198,54 @@ static int step_height(object *obj, vms_vector *move, fix *target)
 	return 0;
 }
 
+// Does this side lead up (1) or down (2) somewhere the ship can go (an
+// open side or an unlocked door)? 0 if not.
+int topdown_side_vertical(int segnum, int side, vms_vector *centre)
+{
+	segment *seg = &Segments[segnum];
+	vms_vector c, d;
+
+	if (seg->children[side] < 0)
+		return 0;
+	if (!(WALL_IS_DOORWAY(seg, side) & WID_FLY_FLAG)) {
+		int w = seg->sides[side].wall_num;
+		if (w < 0 || Walls[w].type != WALL_DOOR || (Walls[w].flags & WALL_DOOR_LOCKED))
+			return 0;
+	}
+	compute_segment_center(&c, seg);
+	compute_center_point_on_side(centre, seg, side);
+	vm_vec_sub(&d, centre, &c);
+	vm_vec_normalize_quick(&d);
+	return d.y > F1_0 * 6 / 10 ? 1 : d.y < -F1_0 * 6 / 10 ? 2 : 0;
+}
+
+// Markers on the map for the ways up and down near the ship (filled in by
+// topdown_render_frame(), drawn with the HUD).
+Topdown_marker Topdown_markers[TOPDOWN_MAX_MARKERS];
+int Topdown_num_markers = 0;
+
+void topdown_draw_markers(void)
+{
+	int i;
+	if (!topdown_active())
+		return;
+	gr_set_curfont(GAME_FONT);
+	for (i = 0; i < Topdown_num_markers; i++) {
+		Topdown_marker *m = &Topdown_markers[i];
+		const char *txt = m->dir == 1 ? "E: UP" : "Q: DOWN";
+		int w, h, aw;
+		// Blink slowly so it reads as a marker, not part of the level.
+		if ((GameTime >> 15) & 1)
+			gr_set_fontcolor(m->dir == 1 ? gr_getcolor(0, 31, 31) : gr_getcolor(31, 31, 0), -1);
+		else
+			gr_set_fontcolor(m->dir == 1 ? gr_getcolor(0, 20, 20) : gr_getcolor(20, 20, 0), -1);
+		gr_get_string_size((char *)txt, &w, &h, &aw);
+		w = f2i(fixmul(Scale_factor, i2f(w)));
+		h = f2i(fixmul(Scale_factor, i2f(h)));
+		gr_scale_printf(m->x - w / 2, m->y - h / 2, Scale_factor, Scale_factor, "%s", txt);
+	}
+}
+
 // Which ways out of this segment go up or down (open sides facing mostly
 // up or down that the ship can fly through)? bit 0 = up, bit 1 = down;
 // bit 2 / bit 3 = a closed door up / down (it opens when the ship bumps it).
@@ -317,8 +367,30 @@ void topdown_flying_controls(object *obj)
 	vm_vec_zero(&obj->mtype.phys_info.rotvel);
 
 	// --- Move relative to the screen: keys plus the left stick.
-	mx = i2f((keyd_pressed[KEY_D] || keyd_pressed[KEY_RIGHT]) - (keyd_pressed[KEY_A] || keyd_pressed[KEY_LEFT]));
-	mz = i2f((keyd_pressed[KEY_W] || keyd_pressed[KEY_UP]) - (keyd_pressed[KEY_S] || keyd_pressed[KEY_DOWN]));
+	// Keys move relative to the ship: W/up flies the way it faces (towards
+	// the mouse), S backs off, A/D strafe. (-screenmove: relative to the
+	// screen instead.) The left stick always moves relative to the screen,
+	// as in twin-stick games.
+	{
+		fix kx = i2f((keyd_pressed[KEY_D] || keyd_pressed[KEY_RIGHT]) - (keyd_pressed[KEY_A] || keyd_pressed[KEY_LEFT]));
+		fix kz = i2f((keyd_pressed[KEY_W] || keyd_pressed[KEY_UP]) - (keyd_pressed[KEY_S] || keyd_pressed[KEY_DOWN]));
+		static int screen_move = -1;
+		if (screen_move < 0)
+			screen_move = FindArg("-screenmove") ? 1 : 0;
+		if (screen_move) {
+			mx = kx;
+			mz = kz;
+		} else {
+			// fvec/rvec of the ship, flattened (orient was just set above).
+			vms_vector f = obj->orient.fvec, r = obj->orient.rvec;
+			f.y = 0;
+			r.y = 0;
+			vm_vec_normalize_quick(&f);
+			vm_vec_normalize_quick(&r);
+			mx = fixmul(kz, f.x) + fixmul(kx, r.x);
+			mz = fixmul(kz, f.z) + fixmul(kx, r.z);
+		}
+	}
 	if (platform_gamepad_stick(0, &sx, &sy)) {
 		mx += fl2f(sx);
 		mz -= fl2f(sy);
