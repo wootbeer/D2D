@@ -2191,8 +2191,18 @@ void topdown_render_frame(fix eye_offset)
 	m.fvec.x = 0;    m.fvec.y = -F1_0; m.fvec.z = 0;
 	g3_set_view_matrix(&Viewer_eye, &m, Render_zoom / TOPDOWN_TELE);
 
-	//Nothing covers the area outside the mine any more, so clear it.
-	gr_clear_canvas(BM_XRGB(0, 0, 0));
+	//Nothing covers the area outside the mine any more, so clear it to true
+	//black. (gr_clear_canvas() draws palette colour 0, which the game's
+	//damage / explosion flashes turn red or orange.)
+	{
+		GLint vp[4];
+		glGetIntegerv(GL_VIEWPORT, vp);
+		glEnable(GL_SCISSOR_TEST);
+		glScissor(vp[0], vp[1], vp[2], vp[3]);
+		glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+		glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+		glDisable(GL_SCISSOR_TEST);
+	}
 
 	//--- pick the segments: near the ship, not entirely above the cut,
 	//--- not too far below.
