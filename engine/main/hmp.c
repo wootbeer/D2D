@@ -154,7 +154,10 @@ static unsigned int hmptrk2mid(ubyte* data, int size, unsigned char **midbuf, un
 						*midlen += 1;
 					}
 					*midbuf = (unsigned char *) realloc(*midbuf, *midlen + 2);
-					memcpy(&(*midbuf)[*midlen], data + 1, 2);
+					// MIDI data bytes are 7-bit; HMP's loop controllers (0x6c-0x6f) carry
+					// values like 0x80 and 0xff, which crash Android's MIDI parser.
+					(*midbuf)[*midlen] = data[1] & 0x7f;
+					(*midbuf)[*midlen + 1] = data[2] & 0x7f;
 					*midlen += 2;
 					data += 3;
 					break;
@@ -167,7 +170,7 @@ static unsigned int hmptrk2mid(ubyte* data, int size, unsigned char **midbuf, un
 						*midlen += 1;
 					}
 					*midbuf = (unsigned char *) realloc(*midbuf, *midlen + 1);
-					memcpy(&(*midbuf)[*midlen], data + 1, 1);
+					(*midbuf)[*midlen] = data[1] & 0x7f;
 					*midlen += 1;
 					data += 2;
 					break;

@@ -103,6 +103,7 @@ void gr_scale_string_ogles(int x, int y, fix scale_x, fix scale_y, unsigned char
 		// Render the character to the screen
 		if (INFONT(*s - grd_curcanv->cv_font->ft_minchar)) {
 			temp_bm.bm_ogles_tex_id = grd_curcanv->cv_font->ft_ogles_texes[*s - grd_curcanv->cv_font->ft_minchar];
+			temp_bm.bm_w = width;	// the glyph's texture is this wide (see ogles_tex_matrix)
 			grs_point scale_pts[] = {
 				{ i2f(x), i2f(y) },
 				{ i2f(width) + i2f(x), i2f(grd_curcanv->cv_font->ft_h) + i2f(y) },

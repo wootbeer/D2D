@@ -15,7 +15,7 @@
  */
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
-#include <SDL3/SDL_opengl.h>
+#include <OpenGLES/ES1/gl.h>	/* GLES 1 on Android, desktop GL on PC */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -28,6 +28,9 @@
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#endif
+#ifdef __ANDROID__
+#include <android/log.h>
 #endif
 
 extern int descent_main(int argc, char **argv);
@@ -76,6 +79,11 @@ void platform_log(const char *fmt, ...)
 	va_start(ap, fmt);
 	vfprintf(f, fmt, ap);
 	va_end(ap);
+#ifdef __ANDROID__
+	va_start(ap, fmt);
+	__android_log_vprint(ANDROID_LOG_INFO, "D2D", fmt, ap);	/* adb logcat -s D2D */
+	va_end(ap);
+#endif
 	fputc('\n', f);
 	fflush(f);
 }
@@ -83,7 +91,13 @@ void platform_log(const char *fmt, ...)
 static void open_log(void)
 {
 	char path[1100];
+#ifdef __ANDROID__
+	/* The app's own storage: the setup screen copies the game files there,
+	 * and pilots, saves, descent.cfg and the log live beside them. */
+	const char *base = SDL_GetAndroidInternalStoragePath();
+#else
 	const char *base = SDL_GetBasePath();
+#endif
 
 	if (base && *base) {
 		snprintf(game_dir, sizeof(game_dir), "%s", base);
@@ -235,11 +249,14 @@ static const char *find_data_dir(const char *arg)
 {
 	static char buf[1024];
 	const char *base = SDL_GetBasePath();
-	const char *candidates[4];
+	const char *candidates[5];
 	int n = 0, i;
 
 	if (arg)
 		candidates[n++] = arg;
+#ifdef __ANDROID__
+	candidates[n++] = game_dir;
+#endif
 	candidates[n++] = ".";
 	if (base) {
 		candidates[n++] = base;
@@ -279,6 +296,9 @@ int main(int argc, char **argv)
 		else if (!SDL_strcasecmp(argv[i], "-nomouseflight")) platform_mouse_flight = 0;
 	}
 
+#ifdef __ANDROID__
+	fullscreen = 1;		/* whole screen, system bars hidden */
+#endif
 	if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_GAMEPAD)) {
 		fail("SDL_Init failed");
 		return 1;
@@ -307,6 +327,14 @@ int main(int argc, char **argv)
 		}
 	}
 
+#ifdef __ANDROID__
+	/* The engine draws with OpenGL ES 1.1 (as the Descent-Android port did). */
+	SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
+	SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 1);
+	SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 1);
+	SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
+	SDL_SetHint(SDL_HINT_ANDROID_TRAP_BACK_BUTTON, "1");	/* Back = Esc */
+#endif
 	SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);
 	SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
 	platform_window = SDL_CreateWindow("D2D", platform_game_w, platform_game_h,
@@ -315,6 +343,24 @@ int main(int argc, char **argv)
 		fail("Can't create the window");
 		return 1;
 	}
+#ifdef __ANDROID__
+	/* The surface starts with room left for the system bars and grows when
+	 * they hide. Wait for that before starting GL: a surface resized under a
+	 * running GL context has crashed the emulator, and the engine sets its
+	 * viewport once. */
+	{
+		Uint64 until = SDL_GetTicks() + 3000;
+		int pw = 0, ph = 0;
+		while (SDL_GetTicks() < until) {
+			SDL_PumpEvents();
+			SDL_GetWindowSizeInPixels(platform_window, &pw, &ph);
+			if (pw == platform_game_w && ph == platform_game_h)
+				break;
+			SDL_Delay(20);
+		}
+		platform_log("surface %dx%d", pw, ph);
+	}
+#endif
 	gl = SDL_GL_CreateContext(platform_window);
 	if (!gl) {
 		fail("Can't start OpenGL (is the graphics driver installed?)");
@@ -324,6 +370,9 @@ int main(int argc, char **argv)
 	platform_log("window %dx%d, OpenGL %s / %s / %s", platform_game_w, platform_game_h,
 		(const char *) glGetString(GL_VERSION), (const char *) glGetString(GL_VENDOR),
 		(const char *) glGetString(GL_RENDERER));
+#ifdef __ANDROID__
+	platform_log("GL extensions: %s", (const char *) glGetString(GL_EXTENSIONS));
+#endif
 	/* GL state the engine expects to find already set: on Android it is set
 	 * by DescentView.initEgl() in Java, not by the C code. Without blending,
 	 * transparent pixels (around font glyphs, etc.) draw as solid white. */

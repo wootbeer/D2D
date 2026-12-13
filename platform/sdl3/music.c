@@ -4,11 +4,14 @@
  * Descent's songs are HMP files. engine/main/hmp.c converts them to standard
  * MIDI (hmp2mid, from the d1x project). On Windows the MIDI file is played by
  * the built-in Windows synthesizer through MCI, which is close to how the
- * game sounded on a General MIDI card. Elsewhere music is silent for now.
+ * game sounded on a General MIDI card. On Android the MIDI file goes to the
+ * system's own MIDI player (MediaPlayer, in D2DActivity.java). Elsewhere
+ * music is silent for now.
  */
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <stdarg.h>
 #include <SDL3/SDL.h>
 
 #include "hmp.h"
@@ -239,6 +242,91 @@ int hmp_play(hmp_file *hmp, bool loop)
 		}
 	} else if (open_song(0) != 0)
 		return -1;
+	return 0;
+}
+
+#elif defined(__ANDROID__)
+#include <jni.h>
+
+/* Calls one of D2DActivity's static music methods. */
+static void call_java(const char *name, const char *sig, ...)
+{
+	JNIEnv *env = (JNIEnv *) SDL_GetAndroidJNIEnv();
+	jobject activity;
+	jclass cls;
+	jmethodID m;
+	va_list ap;
+
+	if (!env || !(activity = (jobject) SDL_GetAndroidActivity()))
+		return;
+	cls = (*env)->GetObjectClass(env, activity);
+	m = (*env)->GetStaticMethodID(env, cls, name, sig);
+	if (m) {
+		va_start(ap, sig);
+		(*env)->CallStaticVoidMethodV(env, cls, m, ap);
+		va_end(ap);
+	}
+	if ((*env)->ExceptionCheck(env))
+		(*env)->ExceptionClear(env);
+	(*env)->DeleteLocalRef(env, cls);
+	(*env)->DeleteLocalRef(env, activity);
+}
+
+static int music_volume = 64;		/* 0..127 */
+
+void platform_music_poll(void) { }	/* MediaPlayer loops by itself */
+
+void platform_music_kill(void)
+{
+	call_java("musicStop", "()V");
+}
+
+void hmp_stop(hmp_file *hmp)
+{
+	(void) hmp;
+	call_java("musicStop", "()V");
+}
+
+/* Same curve as the Windows build (fourth root of the slider), so the
+ * default setting isn't too quiet. */
+void hmp_setvolume(hmp_file *hmp, int volume)
+{
+	(void) hmp;
+	if (volume < 0) volume = 0;
+	if (volume > 127) volume = 127;
+	music_volume = volume;
+	call_java("musicVolume", "(F)V", (jdouble) SDL_sqrtf(SDL_sqrtf(volume / 127.0f)));
+}
+
+int hmp_play(hmp_file *hmp, bool loop)
+{
+	unsigned char *midbuf = NULL;
+	unsigned int midlen = 0;
+	char path[1024];
+	FILE *f;
+	JNIEnv *env;
+	jstring jpath;
+
+	hmp2mid(hmp, &midbuf, &midlen);
+	if (!midbuf)
+		return -1;
+	snprintf(path, sizeof(path), "%s/d2d-music.mid", Document_path ? Document_path : ".");
+	f = fopen(path, "wb");
+	if (!f) {
+		free(midbuf);
+		return -1;
+	}
+	fwrite(midbuf, 1, midlen, f);
+	fclose(f);
+	free(midbuf);
+
+	env = (JNIEnv *) SDL_GetAndroidJNIEnv();
+	if (!env)
+		return -1;
+	jpath = (*env)->NewStringUTF(env, path);
+	call_java("musicPlay", "(Ljava/lang/String;ZF)V", jpath, (jboolean) loop,
+		(jdouble) SDL_sqrtf(SDL_sqrtf(music_volume / 127.0f)));
+	(*env)->DeleteLocalRef(env, jpath);
 	return 0;
 }
 

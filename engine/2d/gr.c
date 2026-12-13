@@ -654,10 +654,79 @@ int gr_check_mode(int mode)
 }
 
 #ifdef OGLES
+/* D2D: OpenGL ES 1 only allows texture sizes that are powers of two unless
+ * the driver has GL_OES_texture_npot (most phones do; the Android emulator
+ * doesn't). Without it, a screen copy goes into the next power-of-two
+ * texture and only the used part is drawn back. */
+static int screen_tex_pot = -1;
+
+static int next_pot(int v)
+{
+	int p = 1;
+	while (p < v)
+		p <<= 1;
+	return p;
+}
+
+/* Texture size to hold a w x h screen copy. Returns 1 if it is bigger
+ * (power of two), in which case the copy must use glCopyTexSubImage2D. */
+int ogles_screen_tex_size(int w, int h, int *tw, int *th)
+{
+	if (screen_tex_pot < 0) {
+#ifdef __ANDROID__
+		const char *ext = (const char *) glGetString(GL_EXTENSIONS);
+		screen_tex_pot = !(ext && (strstr(ext, "GL_OES_texture_npot") ||
+			strstr(ext, "GL_ARB_texture_non_power_of_two") || strstr(ext, "GL_IMG_texture_npot")));
+#else
+		screen_tex_pot = 0;	/* desktop OpenGL 2.0+ */
+#endif
+	}
+	*tw = screen_tex_pot ? next_pot(w) : w;
+	*th = screen_tex_pot ? next_pot(h) : h;
+	return screen_tex_pot;
+}
+
+/* Copy the w x h framebuffer into the bound texture (allocating it). */
+void ogles_copy_screen_to_tex(GLenum format, int w, int h)
+{
+	int tw, th;
+	if (ogles_screen_tex_size(w, h, &tw, &th)) {
+		glTexImage2D(GL_TEXTURE_2D, 0, format, tw, th, 0, format, GL_UNSIGNED_BYTE, NULL);
+		glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, w, h);
+	} else {
+		glCopyTexImage2D(GL_TEXTURE_2D, 0, format, 0, 0, w, h, 0);
+	}
+}
+
+/* Point the texture matrix at the w x h corner of a padded power-of-two
+ * texture, so texcoords 0..1 still cover the image. Does nothing (and makes
+ * no GL calls) where any texture size works. */
+void ogles_tex_matrix(int w, int h)
+{
+	static int scaled = 0;
+	int tw, th;
+	/* The engine always leaves GL_MODELVIEW current (and the emulator's GLES 1
+	 * can't be asked for GL_MATRIX_MODE), so go back to that. */
+	if (ogles_screen_tex_size(w, h, &tw, &th) && (tw != w || th != h)) {
+		glMatrixMode(GL_TEXTURE);
+		glLoadIdentity();
+		glScalef((GLfloat) w / tw, (GLfloat) h / th, 1.0f);
+		glMatrixMode(GL_MODELVIEW);
+		scaled = 1;
+	} else if (scaled) {
+		glMatrixMode(GL_TEXTURE);
+		glLoadIdentity();
+		glMatrixMode(GL_MODELVIEW);
+		scaled = 0;
+	}
+}
+
 void ogles_draw_saved_screen(GLuint saved_screen_tex) {
 	GLfloat vertices[] = { -1.0f, -1.0f, 1.0f, -1.0f, 1.0f, 1.0f, -1.0f, 1.0f };
 	GLfloat texCoords[] = { 0.0f, 0.0f, 1.0f, 0.0f, 1.0f, 1.0f, 0.0f, 1.0f };
-	
+
+	if (grd_curscreen)
+		ogles_tex_matrix(grd_curscreen->sc_w, grd_curscreen->sc_h);
 	glEnable(GL_TEXTURE_2D);
 	glBindTexture(GL_TEXTURE_2D, saved_screen_tex);
 	glEnableClientState(GL_VERTEX_ARRAY);
@@ -699,11 +768,11 @@ GLuint ogles_save_screen() {
 	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
 	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
 	glGetError();	// discard anything left over from earlier calls
-	glCopyTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, 0, 0, grd_curscreen->sc_w, grd_curscreen->sc_h, 0);
+	ogles_copy_screen_to_tex(GL_RGB, grd_curscreen->sc_w, grd_curscreen->sc_h);
 	if (glGetError() != GL_NO_ERROR) {
 		// Some framebuffer formats (e.g. 10-10-10-2 on a Mali TV) can't be copied into an RGB
 		// texture, which left this texture empty (solid white). Try RGBA instead.
-		glCopyTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 0, 0, grd_curscreen->sc_w, grd_curscreen->sc_h, 0);
+		ogles_copy_screen_to_tex(GL_RGBA, grd_curscreen->sc_w, grd_curscreen->sc_h);
 		Saved_screen_copy_fell_back = 1;
 	}
 #ifdef ANDROID_NDK

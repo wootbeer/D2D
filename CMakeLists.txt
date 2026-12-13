@@ -5,17 +5,26 @@ project(D2D C)
 # Uses an installed SDL3 if found, else builds SDL3 from source.
 # Offline: -DD2D_SDL3_SOURCE=/path/to/SDL (a checkout of libsdl-org/SDL).
 set(D2D_SDL3_SOURCE "" CACHE PATH "Local SDL3 source tree (optional)")
+# Android loads SDL3 as its own libSDL3.so (SDLActivity), elsewhere it is
+# linked in statically.
+if(ANDROID)
+  set(D2D_SDL_SHARED ON)
+  set(D2D_SDL_STATIC OFF)
+else()
+  set(D2D_SDL_SHARED OFF)
+  set(D2D_SDL_STATIC ON)
+endif()
 if(D2D_SDL3_SOURCE)
-  set(SDL_SHARED OFF CACHE BOOL "" FORCE)
-  set(SDL_STATIC ON CACHE BOOL "" FORCE)
+  set(SDL_SHARED ${D2D_SDL_SHARED} CACHE BOOL "" FORCE)
+  set(SDL_STATIC ${D2D_SDL_STATIC} CACHE BOOL "" FORCE)
   set(SDL_TEST_LIBRARY OFF CACHE BOOL "" FORCE)
   add_subdirectory(${D2D_SDL3_SOURCE} SDL3 EXCLUDE_FROM_ALL)
 else()
   find_package(SDL3 CONFIG QUIET)
   if(NOT SDL3_FOUND)
     include(FetchContent)
-    set(SDL_SHARED OFF CACHE BOOL "" FORCE)
-    set(SDL_STATIC ON CACHE BOOL "" FORCE)
+    set(SDL_SHARED ${D2D_SDL_SHARED} CACHE BOOL "" FORCE)
+    set(SDL_STATIC ${D2D_SDL_STATIC} CACHE BOOL "" FORCE)
     set(SDL_TEST_LIBRARY OFF CACHE BOOL "" FORCE)
     FetchContent_Declare(SDL3
       GIT_REPOSITORY https://github.com/libsdl-org/SDL.git
@@ -24,7 +33,14 @@ else()
     FetchContent_MakeAvailable(SDL3)
   endif()
 endif()
-find_package(OpenGL REQUIRED)
+if(ANDROID)
+  # The engine draws with OpenGL ES 1 (it came from the Descent-Android port).
+  add_library(D2D_GL INTERFACE)
+  target_link_libraries(D2D_GL INTERFACE GLESv1_CM)
+  add_library(OpenGL::GL ALIAS D2D_GL)
+else()
+  find_package(OpenGL REQUIRED)
+endif()
 
 # ---------------------------------------------------------------- engine
 # engine/ is the original Descent 1 source as made portable by the
@@ -59,7 +75,14 @@ endforeach()
 
 # ---------------------------------------------------------------- game
 file(GLOB PLATFORM_SOURCES ${CMAKE_SOURCE_DIR}/platform/sdl3/*.c)
-add_executable(d2d ${PLATFORM_SOURCES})
+if(ANDROID)
+  # SDLActivity loads libmain.so and calls its SDL_main.
+  add_library(d2d SHARED ${PLATFORM_SOURCES})
+  set_target_properties(d2d PROPERTIES OUTPUT_NAME main)
+  target_link_libraries(d2d PRIVATE log android)
+else()
+  add_executable(d2d ${PLATFORM_SOURCES})
+endif()
 set(ENGINE_LIBS main 3d 3d-ogles 2d 2d-ogles texmap texmap-ogles cfile fix iff io mem misc ui vecmat)
 if(NOT MSVC)
   # the engine libraries reference each other in every direction

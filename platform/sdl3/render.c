@@ -21,6 +21,7 @@ extern const char *Document_path;
 
 extern int can_save_screen;
 extern void ogles_draw_saved_screen(GLuint saved_screen_tex);
+extern void ogles_copy_screen_to_tex(GLenum format, int w, int h);
 
 static GLuint Last_frame_tex = 0;
 static GLint Last_frame_w = 0, Last_frame_h = 0;
@@ -57,7 +58,7 @@ static void save_frame(void)
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-		glCopyTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, 0, 0, w, h, 0);
+		ogles_copy_screen_to_tex(GL_RGB, w, h);	/* (power-of-two if it must be) */
 		Last_frame_w = w;
 		Last_frame_h = h;
 	} else {
@@ -71,9 +72,11 @@ static void restore_frame(void)
 	GLboolean depth, cull, blend;
 	if (Last_frame_tex == 0)
 		return;
-	depth = glIsEnabled(GL_DEPTH_TEST);
-	cull = glIsEnabled(GL_CULL_FACE);
-	blend = glIsEnabled(GL_BLEND);
+	/* (not glIsEnabled: the Android emulator's GLES 1 library only handles
+	 * client-array caps there and reads out of bounds for these) */
+	glGetBooleanv(GL_DEPTH_TEST, &depth);
+	glGetBooleanv(GL_CULL_FACE, &cull);
+	glGetBooleanv(GL_BLEND, &blend);
 	glDisable(GL_DEPTH_TEST);
 	glDisable(GL_CULL_FACE);
 	glDisable(GL_BLEND);

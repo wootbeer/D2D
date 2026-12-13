@@ -23,6 +23,8 @@ extern void diag_log(const char *fmt, ...);	// render.c
 #endif
 
 extern ubyte gr_current_pal[256*3];
+extern int ogles_screen_tex_size(int w, int h, int *tw, int *th);	// gr.c
+extern void ogles_tex_matrix(int w, int h);
 
 void ogles_clear_canvas_textures() {
 	//glDeleteTextures(NUM_OGL_TEXTURES, grd_curcanv->cv_ogles_textures);
@@ -62,7 +64,16 @@ void ogles_bm_bind_teximage_2d(grs_bitmap *bm) {
 			free(data);
 		}
 		glGetError();	// discard anything left over from earlier calls
-		glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, bm->bm_w, bm->bm_h, 0, GL_RGBA, GL_UNSIGNED_BYTE, image_data);
+		{
+			int tw, th;
+			if (ogles_screen_tex_size(bm->bm_w, bm->bm_h, &tw, &th) && (tw != bm->bm_w || th != bm->bm_h)) {
+				// No non-power-of-two textures here: pad, see ogles_tex_matrix().
+				glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, tw, th, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+				glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, bm->bm_w, bm->bm_h, GL_RGBA, GL_UNSIGNED_BYTE, image_data);
+			} else {
+				glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, bm->bm_w, bm->bm_h, 0, GL_RGBA, GL_UNSIGNED_BYTE, image_data);
+			}
+		}
 #ifdef ANDROID_NDK
 		{
 			// A texture the driver rejects renders as solid white. Log the first few so a user's
@@ -80,6 +91,7 @@ void ogles_bm_bind_teximage_2d(grs_bitmap *bm) {
 	} else {
 		glBindTexture(GL_TEXTURE_2D, bm->bm_ogles_tex_id);
 	}
+	ogles_tex_matrix(bm->bm_w, bm->bm_h);
 }
 
 #endif

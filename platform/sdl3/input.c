@@ -31,6 +31,7 @@ static void build_keymap(void)
 {
 	static const struct { SDL_Scancode s; unsigned char d; } map[] = {
 		{SDL_SCANCODE_ESCAPE, 0x01},
+		{SDL_SCANCODE_AC_BACK, 0x01},	/* Android Back */
 		{SDL_SCANCODE_1, 0x02}, {SDL_SCANCODE_2, 0x03}, {SDL_SCANCODE_3, 0x04},
 		{SDL_SCANCODE_4, 0x05}, {SDL_SCANCODE_5, 0x06}, {SDL_SCANCODE_6, 0x07},
 		{SDL_SCANCODE_7, 0x08}, {SDL_SCANCODE_8, 0x09}, {SDL_SCANCODE_9, 0x0A},

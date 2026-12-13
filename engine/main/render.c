@@ -2305,14 +2305,14 @@ void topdown_render_frame(fix eye_offset)
 	//--- the cut plane, in GL eye space (z is the negated view-space z)
 	{
 		vms_vector v = Viewer_eye;
-		GLdouble eq[4];
+		GLfloat eq[4];
 
 		v.y = cut_y;
 		g3_rotate_point(&pt, &v);
 		eq[0] = 0; eq[1] = 0; eq[2] = -1; eq[3] = -f2fl(pt.p3_vec.z);
 		glMatrixMode(GL_MODELVIEW);
 		glLoadIdentity();
-		glClipPlane(GL_CLIP_PLANE0, eq);
+		glClipPlanef(GL_CLIP_PLANE0, eq);
 		glEnable(GL_CLIP_PLANE0);
 
 		//...and a floor plane a little below the ship: deeper rooms and the
@@ -2321,7 +2321,7 @@ void topdown_render_frame(fix eye_offset)
 		v.y = below_y;
 		g3_rotate_point(&pt, &v);
 		eq[0] = 0; eq[1] = 0; eq[2] = 1; eq[3] = f2fl(pt.p3_vec.z);
-		glClipPlane(GL_CLIP_PLANE1, eq);
+		glClipPlanef(GL_CLIP_PLANE1, eq);
 		glEnable(GL_CLIP_PLANE1);
 	}
 

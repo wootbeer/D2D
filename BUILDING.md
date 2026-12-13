@@ -49,6 +49,38 @@ cmake -S . -B build-win -G Ninja -DCMAKE_TOOLCHAIN_FILE=cmake/mingw-w64.cmake -D
 Offline, point at an SDL3 checkout instead of downloading it:
 `-DD2D_SDL3_SOURCE=/path/to/SDL`.
 
+## Android
+
+The `android` folder is a small Gradle project around the same C code:
+SDL's own activity runs it as `libmain.so`, a first-run screen imports the
+game files with the system folder picker (from Descent GX), and music plays
+through Android's MIDI player. Needs the Android SDK with NDK
+27.3.13750724 and CMake 3.22.1 (Android Studio installs them), and JDK 17+.
+
+```bash
+cd android
+```
+```bash
+./gradlew assembleDebug
+```
+
+The APK is `android/app/build/outputs/apk/debug/D2D-0.1-debug.apk`. It is
+signed with `android/d2d-debug.keystore` (in git, password `android`) so
+every build installs over the last one and keeps pilots and saves. For your
+own release key, put `storeFile`, `storePassword`, `keyAlias` and
+`keyPassword` in `android/keystore.properties` (git-ignored).
+
+Offline: `./gradlew assembleDebug -Pd2d.sdl3Source=/path/to/SDL` (an SDL
+3.2.24 checkout). For old 32-bit phones add `armeabi-v7a` to `d2d.abis` in
+`android/gradle.properties`.
+
+On the phone: open D2D, **Choose folder**, pick the folder with
+`DESCENT.HOG` and `DESCENT.PIG`; they are copied into the app and the game
+starts. It plays with a gamepad (the same buttons as on PC, see below);
+touching the screen works like the mouse (tap to select in menus, touch to
+aim and fire in flight). Back is Esc. The log is in the app's files
+(`adb logcat -s D2D` shows it live).
+
 ## Running
 
 Put `DESCENT.HOG` and `DESCENT.PIG` next to `d2d.exe` (or in a `data`

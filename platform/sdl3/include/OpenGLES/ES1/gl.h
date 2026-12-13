@@ -1,8 +1,12 @@
 /* D2D: the engine's renderer was written for OpenGL ES 1 (Android/iOS).
- * Every call it makes exists in desktop OpenGL 1.1 except the two float
- * variants below, so on PC we include desktop GL and alias those. */
+ * On Android that is what it gets. On PC every call it makes exists in
+ * desktop OpenGL 1.1 except the float variants below, so desktop GL is
+ * included and those are aliased. */
 #ifndef D2D_GLES1_SHIM_H
 #define D2D_GLES1_SHIM_H
+#ifdef __ANDROID__
+#include <GLES/gl.h>
+#else
 #if defined(_WIN32) && !defined(APIENTRY)
 /* Keep <windows.h> out of the engine: its byte/WORD/IN/OUT clash with
  * Descent's own types. SDL_opengl.h only needs APIENTRY from it. */
@@ -11,4 +15,6 @@
 #include <SDL3/SDL_opengl.h>
 #define glOrthof   glOrtho
 #define glFrustumf glFrustum
+#define glClipPlanef(p, eq) do { GLdouble d2d_eq_[4] = { (eq)[0], (eq)[1], (eq)[2], (eq)[3] }; glClipPlane((p), d2d_eq_); } while (0)
+#endif
 #endif
