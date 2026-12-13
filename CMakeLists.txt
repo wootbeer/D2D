@@ -32,6 +32,13 @@ find_package(OpenGL REQUIRED)
 # OpenGL ES renderer). The PC platform layer lives in platform/sdl3.
 set(ENGINE ${CMAKE_SOURCE_DIR}/engine)
 add_compile_definitions(OGLES NASM NETWORK D2D_SDL3)
+# Build id for About D2D: the git commit, if this is a git checkout.
+execute_process(COMMAND git rev-parse --short HEAD WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+  OUTPUT_VARIABLE D2D_GIT OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+if(D2D_GIT)
+  set_source_files_properties(${CMAKE_SOURCE_DIR}/platform/sdl3/about.c PROPERTIES
+    COMPILE_DEFINITIONS "D2D_VERSION=\"${D2D_GIT}\"")
+endif()
 include_directories(${CMAKE_SOURCE_DIR}/platform/sdl3/include ${ENGINE}/lib)
 
 if(MSVC)

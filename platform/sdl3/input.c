@@ -222,3 +222,9 @@ void input_end_frame(void)
 int textIsActive(void) { return 0; }
 void activateText(void) {}
 void deactivateText(void) {}
+
+/* Open a web page in the browser (About D2D). */
+int platform_open_url(const char *url)
+{
+	return SDL_OpenURL(url) ? 1 : 0;
+}

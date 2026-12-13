@@ -88,6 +88,7 @@ static char rcsid[] = "$Id: menu.c 2.5 1995/10/07 13:19:09 john Exp $";
 #define MENU_SHOW_CREDITS			23
 #define MENU_ORDER_INFO				24
 #define MENU_PLAY_SONG				25
+#define MENU_ABOUT					26
 
 //ADD_ITEM("Start netgame...", MENU_START_NETGAME, -1 );
 //ADD_ITEM("Send net message...", MENU_SEND_NET_MESSAGE, -1 );
@@ -199,6 +200,9 @@ void create_main_menu(newmenu_item *m, int *menu_choice, int *callers_num_option
 	#endif
 	ADD_ITEM(TXT_CREDITS,MENU_SHOW_CREDITS,-1);
 	#endif
+#ifdef D2D_SDL3
+	ADD_ITEM("About D2D",MENU_ABOUT,-1);
+#endif
 	ADD_ITEM(TXT_QUIT,MENU_QUIT,KEY_Q);
 
 	#ifndef RELEASE
@@ -456,6 +460,13 @@ void do_option(int select)
 	case MENU_ORDER_INFO:
 		show_order_form();
 		break;
+#endif
+#ifdef D2D_SDL3
+	case MENU_ABOUT: {
+		extern void d2d_about(void);
+		d2d_about();
+		break;
+	}
 #endif
 	case MENU_QUIT:
 #ifdef EDITOR
