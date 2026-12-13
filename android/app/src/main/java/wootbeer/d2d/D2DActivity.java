@@ -1,5 +1,7 @@
 package wootbeer.d2d;
 
+import android.content.Context;
+import android.graphics.PixelFormat;
 import android.media.MediaPlayer;
 import android.os.Build;
 import android.os.Bundle;
@@ -8,6 +10,7 @@ import android.view.WindowManager;
 import android.util.Log;
 
 import org.libsdl.app.SDLActivity;
+import org.libsdl.app.SDLSurface;
 
 /**
  * The game: SDL's activity running libmain.so (the same C code as the PC
@@ -24,6 +27,15 @@ public class D2DActivity extends SDLActivity {
 	private static MediaPlayer music;
 	private static float musicVolume = 0.85f;
 	private static boolean musicEnded;		// a song that doesn't loop has finished
+
+	/* An opaque surface, as the Descent-Android port had: the compositor never
+	 * shows what is behind it. */
+	@Override
+	protected SDLSurface createSDLSurface(Context context) {
+		SDLSurface surface = super.createSDLSurface(context);
+		surface.getHolder().setFormat(PixelFormat.OPAQUE);
+		return surface;
+	}
 
 	@Override
 	protected String[] getLibraries() {

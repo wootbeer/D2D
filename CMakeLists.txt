@@ -79,7 +79,7 @@ if(ANDROID)
   # SDLActivity loads libmain.so and calls its SDL_main.
   add_library(d2d SHARED ${PLATFORM_SOURCES})
   set_target_properties(d2d PROPERTIES OUTPUT_NAME main)
-  target_link_libraries(d2d PRIVATE log android)
+  target_link_libraries(d2d PRIVATE log android EGL)
 else()
   add_executable(d2d ${PLATFORM_SOURCES})
 endif()

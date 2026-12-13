@@ -679,6 +679,7 @@ void topdown_flying_controls(object *obj)
 #define AIM_CONE_COS	0x0f6a6	/* cos(15.5 deg) */
 #define AIM_RANGE		i2f(400)
 #define AIM_HEIGHT		i2f(120)
+#define AIM_SAFE		i2f(40)	/* a tilted shot must fly this far clear */
 
 void topdown_aim(object *obj, vms_vector *pos, int segnum, vms_vector *dir)
 {
@@ -733,7 +734,7 @@ void topdown_aim(object *obj, vms_vector *pos, int segnum, vms_vector *dir)
 		return;
 
 	{
-		vms_vector h = best_to;
+		vms_vector h = best_to, aimed = *dir;
 		fix hd, side;
 		h.y = 0;
 		hd = vm_vec_dot(&h, &flat);	/* distance along the aim line */
@@ -752,6 +753,33 @@ void topdown_aim(object *obj, vms_vector *pos, int segnum, vms_vector *dir)
 			dir->z = flat.z;
 			dir->y = fixdiv(best_to.y, hd);
 			vm_vec_normalize_quick(dir);
+		}
+		/* Never steeper than 45 degrees, and never into the floor or a wall
+		 * just ahead: a missile would blow up next to the ship. Then the shot
+		 * goes out level, as aimed. */
+		if (labs(dir->y) > F1_0 * 7 / 10) {
+			dir->y = dir->y > 0 ? F1_0 : -F1_0;
+			dir->x = flat.x;
+			dir->z = flat.z;
+			vm_vec_normalize_quick(dir);
+		}
+		{
+			vms_vector end;
+			fvi_query fq;
+			fvi_info hit;
+			vm_vec_scale_add(&end, pos, dir, AIM_SAFE);
+			fq.p0 = pos;
+			fq.startseg = segnum;
+			fq.p1 = &end;
+			fq.rad = 0;
+			fq.thisobjnum = obj - Objects;
+			fq.ignore_obj_list = NULL;
+			fq.flags = 0;
+			if (find_vector_intersection(&fq, &hit) == HIT_WALL &&
+				vm_vec_dist_quick(&hit.hit_pnt, pos) < vm_vec_mag_quick(&best_to)) {
+				*dir = aimed;
+				return;
+			}
 		}
 		if (getenv("D2D_DEBUG_TOPDOWN"))
 			fprintf(stderr, "td: aim at object %d, %d up, %d ahead\n", best_obj, best_to.y >> 16, hd >> 16);

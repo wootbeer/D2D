@@ -1337,6 +1337,16 @@ int newmenu_do3( char * title, char * subtitle, int nitems, newmenu_item * item,
 	while(!done)	{
 		//network_listen();
 
+#ifdef __ANDROID__
+		{	// on-screen keyboard while a text field (pilot name, save name) is selected
+			int want = item[choice].type == NM_TYPE_INPUT ||
+				(item[choice].type == NM_TYPE_INPUT_MENU && item[choice].group == 1);
+			if (want && !textIsActive())
+				activateText();
+			else if (!want && textIsActive())
+				deactivateText();
+		}
+#endif
 		if (mouse_up || gamepad_confirm_pending) {
 			mouse_down = 0;
 			gamepad_confirm_pending = 0;

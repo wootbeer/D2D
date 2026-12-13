@@ -184,6 +184,37 @@ void platform_pump_events(void)
 		case SDL_EVENT_MOUSE_WHEEL:
 			wheel_clicks += (int) (ev.wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -ev.wheel.y : ev.wheel.y);
 			break;
+#ifdef __ANDROID__
+		/* Touch: the first finger is the mouse (left button). SDL's own
+		 * touch-to-mouse events are turned off in main.c. */
+		case SDL_EVENT_FINGER_DOWN:
+		case SDL_EVENT_FINGER_UP:
+		case SDL_EVENT_FINGER_MOTION: {
+			static SDL_FingerID finger;
+			static int touching = 0;
+			int ww = 1, wh = 1;
+			SDL_GetWindowSize(platform_window, &ww, &wh);
+			if (ev.type == SDL_EVENT_FINGER_DOWN && !touching) {
+				finger = ev.tfinger.fingerID;
+				touching = 1;
+			}
+			if (!touching || ev.tfinger.fingerID != finger)
+				break;
+			mouse_wx = ev.tfinger.x * ww;
+			mouse_wy = ev.tfinger.y * wh;
+			to_game_coords(mouse_wx, mouse_wy, &x, &y);
+			mouse_set_pos(x, y);
+			if (ev.type == SDL_EVENT_FINGER_MOTION)
+				break;
+			if (ev.type == SDL_EVENT_FINGER_UP)
+				touching = 0;
+			ev.type = ev.type == SDL_EVENT_FINGER_DOWN ? SDL_EVENT_MOUSE_BUTTON_DOWN : SDL_EVENT_MOUSE_BUTTON_UP;
+			ev.button.button = SDL_BUTTON_LEFT;
+			ev.button.x = mouse_wx;
+			ev.button.y = mouse_wy;
+		}
+			/* fall through: a click */
+#endif
 		case SDL_EVENT_MOUSE_BUTTON_DOWN:
 		case SDL_EVENT_MOUSE_BUTTON_UP:
 			gamepad_mouse_used();
@@ -219,10 +250,18 @@ void input_end_frame(void)
 	touch_dx = touch_dy = 0;
 }
 
-/* ---- text entry: on PC the physical keyboard is always there ---- */
+/* ---- text entry: on PC the physical keyboard is always there. On Android
+ * the menus open the on-screen keyboard for text fields; SDL turns what is
+ * typed on it into key events, which the keymap above handles. ---- */
+#ifdef __ANDROID__
+int textIsActive(void) { return SDL_TextInputActive(platform_window) ? 1 : 0; }
+void activateText(void) { SDL_StartTextInput(platform_window); }
+void deactivateText(void) { SDL_StopTextInput(platform_window); }
+#else
 int textIsActive(void) { return 0; }
 void activateText(void) {}
 void deactivateText(void) {}
+#endif
 
 /* Open a web page in the browser (About D2D). */
 int platform_open_url(const char *url)

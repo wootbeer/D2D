@@ -25,6 +25,54 @@ extern void ogles_copy_screen_to_tex(GLenum format, int w, int h);
 
 static GLuint Last_frame_tex = 0;
 static GLint Last_frame_w = 0, Last_frame_h = 0;
+static GLenum Last_frame_format = GL_RGB;
+
+#ifdef __ANDROID__
+#include <EGL/egl.h>
+/* The engine (like DOS Descent) draws only what changes and expects the rest
+ * of the screen to still be there after a frame is shown. The Descent-Android
+ * port asked EGL to keep the frame (EGL_BUFFER_PRESERVED); do the same where
+ * the GPU allows it, else copy the frame and put it back (save/restore_frame).
+ * Checked every frame: the surface is recreated after the app is paused. */
+static int frame_preserved(void)
+{
+	static EGLSurface checked = EGL_NO_SURFACE;
+	static int preserved = 0;
+	EGLDisplay dpy = eglGetCurrentDisplay();
+	EGLSurface surf = eglGetCurrentSurface(EGL_DRAW);
+	if (surf == EGL_NO_SURFACE)
+		return 0;
+	if (surf != checked) {
+		EGLint id = 0, n = 0, type = 0, behavior = 0;
+		EGLint attribs[] = { EGL_CONFIG_ID, 0, EGL_NONE };
+		EGLConfig config;
+		checked = surf;
+		preserved = 0;
+		eglQueryContext(dpy, eglGetCurrentContext(), EGL_CONFIG_ID, &id);
+		attribs[1] = id;
+		if (eglChooseConfig(dpy, attribs, &config, 1, &n) && n == 1 &&
+			eglGetConfigAttrib(dpy, config, EGL_SURFACE_TYPE, &type) &&
+			(type & EGL_SWAP_BEHAVIOR_PRESERVED_BIT)) {
+			eglSurfaceAttrib(dpy, surf, EGL_SWAP_BEHAVIOR, EGL_BUFFER_PRESERVED);
+			preserved = eglQuerySurface(dpy, surf, EGL_SWAP_BEHAVIOR, &behavior) &&
+				behavior == EGL_BUFFER_PRESERVED;
+		}
+		{
+			EGLint r = 0, g = 0, b = 0, a = 0, d = 0;
+			eglGetConfigAttrib(dpy, config, EGL_RED_SIZE, &r);
+			eglGetConfigAttrib(dpy, config, EGL_GREEN_SIZE, &g);
+			eglGetConfigAttrib(dpy, config, EGL_BLUE_SIZE, &b);
+			eglGetConfigAttrib(dpy, config, EGL_ALPHA_SIZE, &a);
+			eglGetConfigAttrib(dpy, config, EGL_DEPTH_SIZE, &d);
+			platform_log("EGL config %d: rgba %d%d%d%d depth %d, frame kept by %s", (int) id,
+				r, g, b, a, d, preserved ? "EGL (preserved swap)" : "copying it");
+		}
+	}
+	return preserved;
+}
+#else
+static int frame_preserved(void) { return 0; }
+#endif
 
 void diag_log(const char *fmt, ...)
 {
@@ -50,6 +98,8 @@ static void save_frame(void)
 	if (w <= 0 || h <= 0)
 		return;
 	glEnable(GL_TEXTURE_2D);
+	while (glGetError() != GL_NO_ERROR)
+		;
 	if (Last_frame_tex == 0 || w != Last_frame_w || h != Last_frame_h) {
 		if (Last_frame_tex == 0)
 			glGenTextures(1, &Last_frame_tex);
@@ -58,7 +108,13 @@ static void save_frame(void)
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-		ogles_copy_screen_to_tex(GL_RGB, w, h);	/* (power-of-two if it must be) */
+		ogles_copy_screen_to_tex(Last_frame_format, w, h);	/* (power-of-two if it must be) */
+		if (glGetError() != GL_NO_ERROR && Last_frame_format == GL_RGB) {
+			/* some framebuffers can't be copied into an RGB texture */
+			platform_log("frame copy: RGB refused, using RGBA");
+			Last_frame_format = GL_RGBA;
+			ogles_copy_screen_to_tex(Last_frame_format, w, h);
+		}
 		Last_frame_w = w;
 		Last_frame_h = h;
 	} else {
@@ -162,9 +218,13 @@ void showRenderBuffer(void)
 	else if (frames == 600)
 		platform_log("600 frames shown");
 	maybe_screenshot();
-	save_frame();
-	SDL_GL_SwapWindow(platform_window);
-	restore_frame();
+	if (frame_preserved()) {
+		SDL_GL_SwapWindow(platform_window);
+	} else {
+		save_frame();
+		SDL_GL_SwapWindow(platform_window);
+		restore_frame();
+	}
 	can_save_screen = !can_save_screen;
 	input_end_frame();
 	platform_pump_events();

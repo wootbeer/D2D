@@ -294,6 +294,9 @@ int local_key_inkey(void)
 	return rval;
 }
 
+#ifdef D2D_SDL3
+extern void platform_log(const char *fmt, ...);
+#endif
 int show_title_screen( char * filename, int allow_keys )	
 {
 	fix timer;
@@ -337,11 +340,21 @@ int show_title_screen( char * filename, int allow_keys )
 		// Physical gamepad A skips this screen exactly like a tap does. allow_keys
 		// is checked first (short-circuiting) so a screen that doesn't accept skip
 		// input at all doesn't consume a pending A press meant for a later one.
-		if ( allow_keys && (mouse_button_down_count(0, NULL, NULL) > 0 || gamepad_menu_confirm_poll()) ) break;
+		if ( allow_keys && (mouse_button_down_count(0, NULL, NULL) > 0 || gamepad_menu_confirm_poll()) ) {
 #ifdef D2D_SDL3
-		if ( allow_keys && key_inkey() > 0 ) break;	// any key or gamepad button skips
+			platform_log("%s: skipped", filename);
 #endif
-		if ( timer_get_fixed_seconds() > timer ) break;
+			break;
+		}
+#ifdef D2D_SDL3
+		if ( allow_keys && key_inkey() > 0 ) { platform_log("%s: skipped", filename); break; }	// any key or gamepad button skips
+#endif
+		if ( timer_get_fixed_seconds() > timer ) {
+#ifdef D2D_SDL3
+			platform_log("%s: timed out", filename);
+#endif
+			break;
+		}
 
 		#ifdef ARCADE
 		{
