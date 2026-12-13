@@ -592,20 +592,17 @@ void render_face(int segnum, int sidenum, int nv, short *vp, int tmap1, int tmap
 		//Top-down: walls are seen nearly edge-on and their textures smear,
 		//so steep faces go black (slopes fade in). Steep doors are drawn
 		//as flat strips in their key colour (amber if no key) so they can
-		//be found without a skewed texture; walls that are shot open are
-		//light grey and secret doors a faint grey.
+		//be found without a skewed texture; secret (hatch) doors are a
+		//faint grey. Breakable walls keep their texture so their damage
+		//shows.
 		fix td_scale = F1_0;
 		int td_wall = Segments[segnum].sides[sidenum].wall_num;
 		if (Topdown_rendering && td_wall != -1 && labs(norm->y) < F1_0*6/10 &&
-			(Walls[td_wall].type == WALL_DOOR || Walls[td_wall].type == WALL_BLASTABLE)) {
+			Walls[td_wall].type == WALL_DOOR) {
 			int c;
-			if (Walls[td_wall].type == WALL_BLASTABLE && (Walls[td_wall].flags & WALL_BLASTED))
-				return;		//blown open: nothing left to show
 			for (i=0;i<nv;i++)
 				pointlist[i] = &Segment_points[vp[i]];
-			if (Walls[td_wall].type == WALL_BLASTABLE)
-				c = gr_find_closest_color_current(40, 40, 44);	//shoot it to open
-			else if (Walls[td_wall].clip_num >= 0 &&
+			if (Walls[td_wall].clip_num >= 0 &&
 				(WallAnims[Walls[td_wall].clip_num].flags & WCF_HIDDEN))
 				c = gr_find_closest_color_current(26, 26, 28);	//secret door
 			else switch (Walls[td_wall].keys) {
