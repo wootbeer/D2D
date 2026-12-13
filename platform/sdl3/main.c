@@ -21,6 +21,7 @@
 #include <string.h>
 #include <ctype.h>
 #include <stdint.h>
+#include <stdarg.h>
 
 #include "platform.h"
 
@@ -41,7 +42,7 @@ volatile int platform_quit_requested = 0;
 /* Fatal errors: the console window closes with the game, so show them. */
 void platform_fatal(const char *msg)
 {
-	fprintf(stderr, "%s\n", msg);
+	platform_log("FATAL: %s", msg);
 	SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "D2D", msg, platform_window);
 }
 
@@ -52,29 +53,116 @@ static void fail(const char *what)
 	platform_fatal(msg);
 }
 
+static char *strip_slash(char *s);
+
+/* Everything the game prints goes to d2d.log next to the exe (the Windows
+ * build has no console). Crashes, fatal errors and exits are logged too. */
+static char game_dir[1024] = ".";
+static FILE *log_file = NULL;
+
+void platform_log(const char *fmt, ...)
+{
+	va_list ap;
+	FILE *f = log_file ? log_file : stderr;
+	va_start(ap, fmt);
+	vfprintf(f, fmt, ap);
+	va_end(ap);
+	fputc('\n', f);
+	fflush(f);
+}
+
+static void open_log(void)
+{
+	char path[1100];
+	const char *base = SDL_GetBasePath();
+
+	if (base && *base) {
+		snprintf(game_dir, sizeof(game_dir), "%s", base);
+		strip_slash(game_dir);
+	}
+	snprintf(path, sizeof(path), "%s/d2d.log", game_dir);
+	/* Route stdout/stderr (the engine's own messages) into the log. */
+	/* Start a fresh log, then open it twice in append mode so both
+	 * streams write at the end instead of over each other. */
+	{
+		FILE *f = fopen(path, "w");
+		if (f)
+			fclose(f);
+	}
+	if (freopen(path, "a", stderr)) {
+		log_file = stderr;
+		setvbuf(stderr, NULL, _IONBF, 0);
+		if (freopen(path, "a", stdout))
+			setvbuf(stdout, NULL, _IONBF, 0);
+	}
+}
+
+static void log_exit(void)
+{
+	platform_log("exit");
+}
+
 #ifdef _WIN32
 /* A crash would otherwise just close the window. Say where it happened
- * (the address maps to a function with nm/addr2line on the same build)
- * and keep a copy in d2d-crash.txt. */
-static LONG WINAPI crash_handler(EXCEPTION_POINTERS *ep)
+ * (the address maps to a function with nm -n on the same build) and keep a
+ * copy in d2d.log / d2d-crash.txt. */
+static void report_crash(EXCEPTION_POINTERS *ep, const char *how)
 {
-	char msg[512];
-	HMODULE exe = GetModuleHandleA(NULL);
+	static volatile LONG reported = 0;
+	char msg[600], path[1100];
 	unsigned long long addr = (unsigned long long) (uintptr_t) ep->ExceptionRecord->ExceptionAddress;
-	unsigned long long base = (unsigned long long) (uintptr_t) exe;
+	unsigned long long base = (unsigned long long) (uintptr_t) GetModuleHandleA(NULL);
+	unsigned long long info = ep->ExceptionRecord->NumberParameters >= 2 ?
+		(unsigned long long) ep->ExceptionRecord->ExceptionInformation[1] : 0;
 	FILE *f;
 
+	if (InterlockedExchange(&reported, 1))
+		return;
 	snprintf(msg, sizeof(msg),
-		"D2D crashed.\n\nException 0x%08lx at d2d.exe+0x%llx (address 0x%llx).\n\n"
-		"This was saved to d2d-crash.txt; please send it along.",
-		(unsigned long) ep->ExceptionRecord->ExceptionCode, addr - base, addr);
-	f = fopen("d2d-crash.txt", "w");
+		"D2D crashed (%s).\n\nException 0x%08lx at d2d.exe+0x%llx (address 0x%llx, data 0x%llx).\n\n"
+		"Details are in d2d.log and d2d-crash.txt next to the game; please send them along.",
+		how, (unsigned long) ep->ExceptionRecord->ExceptionCode, addr - base, addr, info);
+	platform_log("%s", msg);
+	snprintf(path, sizeof(path), "%s/d2d-crash.txt", game_dir);
+	f = fopen(path, "w");
 	if (f) {
 		fprintf(f, "%s\n", msg);
 		fclose(f);
 	}
 	MessageBoxA(NULL, msg, "D2D", MB_OK | MB_ICONERROR);
+}
+
+static LONG WINAPI crash_filter(EXCEPTION_POINTERS *ep)
+{
+	report_crash(ep, "unhandled exception");
 	return EXCEPTION_EXECUTE_HANDLER;
+}
+
+/* Stack overflows and some driver-thread crashes never reach the filter
+ * above, so catch the fatal kinds as they happen. (Drivers sometimes raise
+ * and handle their own access violations, so those only get logged.) */
+static LONG WINAPI crash_vectored(EXCEPTION_POINTERS *ep)
+{
+	DWORD code = ep->ExceptionRecord->ExceptionCode;
+	if (code == EXCEPTION_STACK_OVERFLOW) {
+		report_crash(ep, "stack overflow");
+		TerminateProcess(GetCurrentProcess(), 3);
+	} else if (code == EXCEPTION_ACCESS_VIOLATION || code == EXCEPTION_ILLEGAL_INSTRUCTION ||
+			   code == EXCEPTION_INT_DIVIDE_BY_ZERO || code == EXCEPTION_PRIV_INSTRUCTION) {
+		unsigned long long addr = (unsigned long long) (uintptr_t) ep->ExceptionRecord->ExceptionAddress;
+		unsigned long long base = (unsigned long long) (uintptr_t) GetModuleHandleA(NULL);
+		platform_log("exception 0x%08lx at d2d.exe+0x%llx (address 0x%llx)",
+			(unsigned long) code, addr - base, addr);
+	}
+	return EXCEPTION_CONTINUE_SEARCH;
+}
+
+static void install_crash_handlers(void)
+{
+	ULONG guarantee = 64 * 1024;
+	SetThreadStackGuarantee(&guarantee);	/* room to report a stack overflow */
+	SetUnhandledExceptionFilter(crash_filter);
+	AddVectoredExceptionHandler(0, crash_vectored);
 }
 #endif
 
@@ -136,9 +224,14 @@ int main(int argc, char **argv)
 	char **args;
 	SDL_GLContext gl;
 
+	open_log();
 #ifdef _WIN32
-	SetUnhandledExceptionFilter(crash_handler);
+	install_crash_handlers();
 #endif
+	atexit(log_exit);
+	platform_log("D2D starting in %s", game_dir);
+	for (i = 0; i < argc; i++)
+		platform_log("  arg %d: %s", i, argv[i]);
 
 	for (i = 1; i < argc; i++) {
 		if (!SDL_strcasecmp(argv[i], "-data") && i + 1 < argc) data_arg = argv[++i];
@@ -156,14 +249,17 @@ int main(int argc, char **argv)
 
 	Resource_path = find_data_dir(data_arg);
 	if (!Resource_path) {
+		platform_log("FATAL: DESCENT.HOG / DESCENT.PIG not found");
 		SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "D2D",
 			"Can't find DESCENT.HOG and DESCENT.PIG.\n\n"
 			"Put them next to the game, in a 'data' folder beside it,\n"
 			"or start the game with:  d2d -data <folder>", NULL);
 		return 1;
 	}
-	/* Saves, pilots and descent.cfg go beside the data, as in DOS Descent. */
-	Document_path = Resource_path;
+	/* Portable: pilots, saves, descent.cfg, high scores, the log and add-on
+	 * missions all live next to the game, wherever the data is. */
+	Document_path = game_dir;
+	platform_log("data: %s", Resource_path);
 
 	if (fullscreen) {
 		const SDL_DisplayMode *dm = SDL_GetDesktopDisplayMode(SDL_GetPrimaryDisplay());
@@ -187,6 +283,9 @@ int main(int argc, char **argv)
 		return 1;
 	}
 	SDL_GL_SetSwapInterval(vsync ? 1 : 0);
+	platform_log("window %dx%d, OpenGL %s / %s / %s", platform_game_w, platform_game_h,
+		(const char *) glGetString(GL_VERSION), (const char *) glGetString(GL_VENDOR),
+		(const char *) glGetString(GL_RENDERER));
 	/* GL state the engine expects to find already set: on Android it is set
 	 * by DescentView.initEgl() in Java, not by the C code. Without blending,
 	 * transparent pixels (around font glyphs, etc.) draw as solid white. */
@@ -226,5 +325,8 @@ int main(int argc, char **argv)
 	args[n++] = "-width";  args[n++] = ws;
 	args[n++] = "-height"; args[n++] = hs;
 
-	return descent_main(n, args);
+	platform_log("starting game at %dx%d", platform_game_w, platform_game_h);
+	i = descent_main(n, args);
+	platform_log("game returned %d", i);
+	return i;
 }

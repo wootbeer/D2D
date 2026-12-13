@@ -1577,6 +1577,10 @@ extern void vfx_set_palette_sub(ubyte *);
 //called when the player is starting a new level for normal game mode and restore state
 void StartNewLevelSub(int level_num, int page_in_textures)
 {
+#ifdef D2D_SDL3
+	extern void platform_log(const char *fmt, ...);
+	platform_log("starting level %d", level_num);
+#endif
 	In_screen = false;
 	
 	if (!(Game_mode & GM_MULTI)) {

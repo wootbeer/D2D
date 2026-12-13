@@ -66,4 +66,13 @@ if(UNIX)
 endif()
 if(WIN32)
   target_link_libraries(d2d PRIVATE winmm)   # MIDI music via MCI
+  # A game, not a console program: output goes to d2d.log instead.
+  set_target_properties(d2d PROPERTIES WIN32_EXECUTABLE TRUE)
+  # Descent keeps big arrays on the stack; Windows' default stack is 1 MB
+  # (Linux gives 8 MB), so ask for 16 MB.
+  if(MINGW)
+    target_link_options(d2d PRIVATE -Wl,--stack,16777216)
+  elseif(MSVC)
+    target_link_options(d2d PRIVATE /STACK:16777216)
+  endif()
 endif()

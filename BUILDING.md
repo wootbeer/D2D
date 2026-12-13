@@ -52,8 +52,10 @@ Offline, point at an SDL3 checkout instead of downloading it:
 ## Running
 
 Put `DESCENT.HOG` and `DESCENT.PIG` next to `d2d.exe` (or in a `data`
-folder beside it), or pass `-data <folder>`. Pilots, saves and
-`descent.cfg` are written to the same folder.
+folder beside it), or pass `-data <folder>`. The game is portable:
+pilots, saves, `descent.cfg`, high scores, add-on missions and `d2d.log`
+all live next to `d2d.exe`, wherever the data is. Nothing is written
+anywhere else.
 
 | Option | |
 |---|---|
@@ -92,6 +94,8 @@ mouse is captured and steers.
 
 ## If it closes on start
 
-Fatal errors and crashes now show a message box; a crash also writes
-`d2d-crash.txt` next to the game with the crash address, which maps to a
+The game writes `d2d.log` next to `d2d.exe` on every run: the command
+line, the data folder, the OpenGL driver, how far it got (first frame,
+level start) and any error. Fatal errors show a message box, and a crash
+also writes `d2d-crash.txt` with the crash address. The address maps to a
 function with `nm -n d2d.exe` on the same build.

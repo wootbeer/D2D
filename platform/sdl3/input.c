@@ -153,6 +153,7 @@ void platform_pump_events(void)
 	while (SDL_PollEvent(&ev)) {
 		switch (ev.type) {
 		case SDL_EVENT_QUIT:
+			platform_log("window closed");
 			platform_quit_requested = 1;
 			/* behave like the DOS game: Esc backs out of menus to the quit prompt */
 			key_handler(0x01, true);

@@ -11,4 +11,7 @@ extern volatile int platform_quit_requested;
 void platform_pump_events(void);
 void input_init(void);
 void input_end_frame(void);
+/* Append a line to d2d.log (next to the exe). */
+void platform_log(const char *fmt, ...);
+
 #endif

@@ -17,6 +17,8 @@
 #include "gr.h"
 #include "platform.h"
 
+extern const char *Document_path;
+
 extern int can_save_screen;
 extern void ogles_draw_saved_screen(GLuint saved_screen_tex);
 
@@ -103,14 +105,14 @@ static void maybe_screenshot(void)
 	if (every > 0 && frame % every == 0) {
 		GLint w, h;
 		SDL_Surface *s;
-		char name[64];
+		char name[1100];
 		getRenderBufferSize(&w, &h);
 		s = SDL_CreateSurface(w, h, SDL_PIXELFORMAT_ABGR8888);
 		if (!s)
 			return;
 		glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, s->pixels);
 		SDL_FlipSurface(s, SDL_FLIP_VERTICAL);
-		snprintf(name, sizeof(name), "shot%05d.bmp", frame);
+		snprintf(name, sizeof(name), "%s/shot%05d.bmp", Document_path ? Document_path : ".", frame);
 		SDL_SaveBMP(s, name);
 		SDL_DestroySurface(s);
 	}
@@ -118,6 +120,11 @@ static void maybe_screenshot(void)
 
 void showRenderBuffer(void)
 {
+	static unsigned long frames = 0;
+	if (frames++ == 0)
+		platform_log("first frame shown");
+	else if (frames == 600)
+		platform_log("600 frames shown");
 	maybe_screenshot();
 	save_frame();
 	SDL_GL_SwapWindow(platform_window);
