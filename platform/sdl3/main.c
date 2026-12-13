@@ -40,9 +40,15 @@ int platform_mouse_flight = 1;
 volatile int platform_quit_requested = 0;
 
 /* Fatal errors: the console window closes with the game, so show them. */
+/* Set when the player quits normally, or when the reason for quitting was
+ * already shown; any other exit gets a message box (DOS-era checks in the
+ * engine just print and exit). */
+static int exit_explained = 0;
+
 void platform_fatal(const char *msg)
 {
 	platform_log("FATAL: %s", msg);
+	exit_explained = 1;
 	SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "D2D", msg, platform_window);
 }
 
@@ -97,9 +103,20 @@ static void open_log(void)
 	}
 }
 
+void platform_clean_exit(void)
+{
+	exit_explained = 1;
+}
+
 static void log_exit(void)
 {
 	platform_log("exit");
+	if (!exit_explained) {
+		char msg[1400];
+		snprintf(msg, sizeof(msg), "D2D stopped unexpectedly.\n\n"
+			"The reason should be at the end of\n%s/d2d.log", game_dir);
+		SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "D2D", msg, NULL);
+	}
 }
 
 #ifdef _WIN32
@@ -118,6 +135,7 @@ static void report_crash(EXCEPTION_POINTERS *ep, const char *how)
 
 	if (InterlockedExchange(&reported, 1))
 		return;
+	exit_explained = 1;
 	snprintf(msg, sizeof(msg),
 		"D2D crashed (%s).\n\nException 0x%08lx at d2d.exe+0x%llx (address 0x%llx, data 0x%llx).\n\n"
 		"Details are in d2d.log and d2d-crash.txt next to the game; please send them along.",
@@ -250,6 +268,7 @@ int main(int argc, char **argv)
 	Resource_path = find_data_dir(data_arg);
 	if (!Resource_path) {
 		platform_log("FATAL: DESCENT.HOG / DESCENT.PIG not found");
+		exit_explained = 1;
 		SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "D2D",
 			"Can't find DESCENT.HOG and DESCENT.PIG.\n\n"
 			"Put them next to the game, in a 'data' folder beside it,\n"

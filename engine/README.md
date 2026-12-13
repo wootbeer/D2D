@@ -35,6 +35,8 @@ parts (Java/JNI glue, EGL, OpenSL ES audio, touch controls) for PC.
 | `main/render.c` | **D2D:** `topdown_render_frame()`: overhead camera, nearby segments far to near, GL clip plane above the ship |
 | `main/controls.c`, `main/kconfig.c` | **D2D:** top-down flight replaces `read_flying_controls()`; first-person-only controls zeroed |
 | `main/object.c` | **D2D:** draw the player's own ship in top-down view |
+| `main/inferno.c` | **D2D:** no DOS `FILES=` check (it opened `/dev/random`, which Windows lacks); Quit skips the Android outro screen |
+| `main/menu.c` | **D2D:** single-player menus: no Multiplayer, View Demo or auto-demo; Options is sound, brightness and video only (Android gamepad/touch/gyro/mission-picker items removed) |
 | `main/gauges.c`, `main/game.c` | **D2D:** no centre reticle in top-down; full-screen HUD by default, no cockpit art |
 
 The Android build is unaffected by these.

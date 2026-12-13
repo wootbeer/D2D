@@ -86,6 +86,9 @@ Top-down (the default):
 | Tab | automap |
 | Esc | game menu |
 
+Single player only: the menus have no Multiplayer or View Demo, and
+Options is sound volume, brightness and video detail.
+
 Height is held automatically at the middle of the passage, so there is no
 pitch, turn, bank, slide, accelerate/reverse, cruise or rear view in
 top-down mode; those bindings are ignored. With `-firstperson` all of

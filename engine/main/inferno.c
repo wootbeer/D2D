@@ -1352,8 +1352,10 @@ int descent_main(int argc,char **argv)
 	if ( !FindArg( "-nodoscheck" ))
 		check_dos_version();
 	
+#ifndef D2D_SDL3	// DOS FILES= check; it opens /dev/random, which Windows doesn't have
 	if ( !FindArg( "-nofilecheck" ))
 		dos_check_file_handles(5);
+#endif
 
 	if ( !FindArg( "-nomemcheck" ))
 		check_memory();
@@ -1823,7 +1825,7 @@ int descent_main(int argc,char **argv)
 	if (!FindArg( "-notitles" ))
 	#endif
 		//NOTE LINK TO ABOVE!!
-	#ifndef EDITOR
+	#if !defined(EDITOR) && !defined(D2D_SDL3)	// D2D: Quit just quits (the Android outro waits for a tap)
 		show_order_form();
 	#endif
 #endif
@@ -1834,6 +1836,12 @@ int descent_main(int argc,char **argv)
 	}
 	#endif
 
+#ifdef D2D_SDL3
+	{
+		extern void platform_clean_exit(void);
+		platform_clean_exit();
+	}
+#endif
 	exit(0);		//presumably successful exit
 }
 

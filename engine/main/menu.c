@@ -101,7 +101,11 @@ extern int Speedtest_on;
 #define Speedtest_on 0
 #endif
 
+#ifdef D2D_SDL3
+ubyte do_auto_demo = 0;			// D2D: no first-person demos playing on their own
+#else
 ubyte do_auto_demo = 1;			// Flag used to enable auto demo starting in main menu.
+#endif
 int Player_default_difficulty; // Last difficulty level chosen by the player
 int Auto_leveling_on = 0;
 int Menu_draw_copyright = 0;
@@ -180,11 +184,15 @@ void create_main_menu(newmenu_item *m, int *menu_choice, int *callers_num_option
 
   	ADD_ITEM(TXT_LOAD_GAME,MENU_LOAD_GAME,KEY_L);
 
+#ifndef D2D_SDL3	// D2D: single player only (the netcode is IPX/serial-era)
 	ADD_ITEM(TXT_MULTIPLAYER_,MENU_MULTIPLAYER,-1);
+#endif
 
 	ADD_ITEM(TXT_OPTIONS_, MENU_CONFIG, -1 );
 	ADD_ITEM(TXT_CHANGE_PILOTS,MENU_NEW_PLAYER,unused);
+#ifndef D2D_SDL3	// D2D: demos are first-person recordings
 	ADD_ITEM(TXT_VIEW_DEMO,MENU_DEMO_PLAY,0);
+#endif
 	ADD_ITEM(TXT_VIEW_SCORES,MENU_VIEW_SCORES,KEY_V);
 	#ifdef SHAREWARE
 	ADD_ITEM(TXT_ORDERING_INFO,MENU_ORDER_INFO,-1);
@@ -646,7 +654,11 @@ void set_detail_level_parameters(int detail_level)
 //	-----------------------------------------------------------------------------
 void do_detail_level_menu_custom_menuset(int nitems, newmenu_item * items, int *last_key, int citem)
 {
+#ifdef D2D_SDL3	// Render Scale / Force 4:3 rows are Android-only (they restart the app)
+	int in_title_menu = 0;
+#else
 	int in_title_menu = (Function_mode == FMODE_MENU);
+#endif
 	// Render Scale and Force 4:3 are both title-screen-only (see do_detail_level_menu_custom()
 	// below), so together they shift every later item's index by 2 when present, 0 when not.
 	int title_extra = in_title_menu ? 2 : 0;
@@ -755,7 +767,11 @@ void do_detail_level_menu_custom(void)
 	// reshape mid-game. So both are only offered here when reached from the title screen
 	// (before a game is running), not from the in-game pause menu (Function_mode==FMODE_GAME
 	// at that point).
+#ifdef D2D_SDL3	// Render Scale / Force 4:3 rows are Android-only (they restart the app)
+	int in_title_menu = 0;
+#else
 	int in_title_menu = (Function_mode == FMODE_MENU);
+#endif
 	// How many extra title-screen-only rows (Render Scale, Force 4:3) are inserted above --
 	// every row after them shifts by this many slots. 0 when not in the title menu.
 	int title_extra = in_title_menu ? 2 : 0;
@@ -989,6 +1005,29 @@ void joydef_menuset(int nitems, newmenu_item * items, int *last_key, int citem )
 	}
 }
 
+#ifdef D2D_SDL3
+// Live volume / brightness for the PC options menu (items 0, 1 and 3).
+void d2d_options_menuset(int nitems, newmenu_item * items, int *last_key, int citem )
+{
+	nitems=nitems;
+	*last_key = *last_key;
+
+	if ( citem == 3 )
+		gr_palette_set_gamma(items[3].value);
+
+	if ( Config_digi_volume != items[0].value )	{
+		Config_digi_volume = items[0].value;
+		digi_set_digi_volume( (Config_digi_volume*32768)/8 );
+		digi_play_sample_once( SOUND_DROP_BOMB, F1_0 );
+	}
+
+	if (Config_midi_volume != items[1].value )	{
+		Config_midi_volume = items[1].value;
+		digi_set_midi_volume( (Config_midi_volume*128)/8 );
+	}
+}
+#endif
+
 //this change was made in DESCENT.TEX, but since we're not including that
 //file in the v1.1 update, we're making the change in the code here also
 #ifdef SHAREWARE
@@ -1093,6 +1132,35 @@ void do_cheats_menu(void)
 	} while (i > -1);
 }
 
+#ifdef D2D_SDL3
+// D2D on PC: the Android port's options (gamepad remap, stick sensitivity,
+// touch scaling, gyroscope, mission-pack folder picker) don't exist here, and
+// invert Y / auto-leveling mean nothing in top-down flight. Missions are
+// simply put next to d2d.exe.
+void do_options_menu()
+{
+	newmenu_item m[5];
+	int i = 0;
+
+	do {
+		m[0].type = NM_TYPE_SLIDER; m[0].text=TXT_FX_VOLUME; m[0].value=Config_digi_volume; m[0].min_value=0; m[0].max_value=8;
+		m[1].type = NM_TYPE_SLIDER; m[1].text=TXT_MUSIC_VOLUME; m[1].value=Config_midi_volume; m[1].min_value=0; m[1].max_value=8;
+		m[2].type = NM_TYPE_TEXT; m[2].text="";
+		m[3].type = NM_TYPE_SLIDER; m[3].text=TXT_BRIGHTNESS; m[3].value=gr_palette_get_gamma(); m[3].min_value=0; m[3].max_value=8;
+		m[4].type = NM_TYPE_MENU; m[4].text="Video Options";
+
+		i = newmenu_do1( NULL, TXT_OPTIONS, 5, m, d2d_options_menuset, i );
+
+		if (i == 4)
+			do_detail_level_menu_custom();
+	} while( i>-1 );
+
+	if ( Config_midi_volume < 1 )
+		digi_play_midi_song( NULL, NULL, NULL, 0 );
+
+	write_player_file();
+}
+#else
 void do_options_menu()
 {
 	newmenu_item m[14];
@@ -1171,3 +1239,4 @@ void do_options_menu()
 	if (open_mission_pack_picker)
 		openMissionPackPicker();
 }
+#endif
