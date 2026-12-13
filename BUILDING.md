@@ -85,6 +85,7 @@ Top-down (the default):
 | B | X | drop bomb |
 | Tab | Back | automap |
 | Esc | Start | game menu |
+| Print Screen | | screenshot (`screen000.bmp`… next to `d2d.exe`) |
 
 In menus the gamepad's D-pad or left stick moves, A selects and B goes
 back. Gamepads can be plugged in at any time.
@@ -93,7 +94,13 @@ The ship hovers above the floor and follows ramps and steps by itself.
 Where the level continues up or down (a shaft, or a room open to a floor
 below) it holds its height instead of falling, and the HUD says
 "Way down: hold Q / LB" (or up / E / RB). Level 1, for example, carries
-on through the floor of the first room.
+on through the floor of the first room. Doors set in a floor or ceiling
+open when the ship flies into them: the HUD says "Door below: hold Q / LB"
+(or above / E / RB). When an opening or door in a wall sits higher or
+lower than the ship, flying at it lifts or lowers the ship to line up.
+
+Shots aim themselves up or down at a robot near the aim line (within
+about 15° left or right), since the view gives no way to aim vertically.
 
 Single player only: the menus have no Multiplayer or View Demo, and
 Options is sound volume, brightness and video detail.

@@ -49,7 +49,10 @@ void platform_fatal(const char *msg)
 {
 	platform_log("FATAL: %s", msg);
 	exit_explained = 1;
-	SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "D2D", msg, platform_window);
+	platform_music_kill();
+	if (platform_window)
+		SDL_HideWindow(platform_window);	/* a fullscreen window would cover the box */
+	SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "D2D", msg, NULL);
 }
 
 static void fail(const char *what)
@@ -111,7 +114,10 @@ void platform_clean_exit(void)
 static void log_exit(void)
 {
 	platform_log("exit");
+	platform_music_kill();
 	if (!exit_explained) {
+		if (platform_window)
+			SDL_HideWindow(platform_window);
 		char msg[1400];
 		snprintf(msg, sizeof(msg), "D2D stopped unexpectedly.\n\n"
 			"The reason should be at the end of\n%s/d2d.log", game_dir);
@@ -147,7 +153,20 @@ static void report_crash(EXCEPTION_POINTERS *ep, const char *how)
 		fprintf(f, "%s\n", msg);
 		fclose(f);
 	}
-	MessageBoxA(NULL, msg, "D2D", MB_OK | MB_ICONERROR);
+	/* Stop the music and get the (possibly fullscreen) game window out of
+	 * the way, or the box ends up hidden behind it and the game can't be
+	 * closed. Then make sure the process really ends. */
+	platform_music_kill();
+	if (platform_window) {
+		HWND hwnd = (HWND) SDL_GetPointerProperty(SDL_GetWindowProperties(platform_window),
+			SDL_PROP_WINDOW_WIN32_HWND_POINTER, NULL);
+		if (hwnd)
+			ShowWindow(hwnd, SW_HIDE);
+	}
+	ClipCursor(NULL);
+	ShowCursor(TRUE);
+	MessageBoxA(NULL, msg, "D2D", MB_OK | MB_ICONERROR | MB_TOPMOST | MB_SETFOREGROUND | MB_SYSTEMMODAL);
+	TerminateProcess(GetCurrentProcess(), 3);
 }
 
 static LONG WINAPI crash_filter(EXCEPTION_POINTERS *ep)

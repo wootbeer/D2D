@@ -129,8 +129,76 @@ static int ray_y(object *obj, fix dy, fix *hit_y)
 	return 0;
 }
 
+// Can the ship fly PROBE units horizontally along dir from dy above (below)
+// where it is now? A closed door counts as open: bumping it opens it.
+#define PROBE	i2f(18)
+static int probe_open(object *obj, fix dy, vms_vector *dir)
+{
+	fvi_query fq;
+	fvi_info hit;
+	vms_vector p0 = obj->pos, p1;
+	int seg = obj->segnum;
+
+	fq.thisobjnum = obj - Objects;
+	fq.ignore_obj_list = NULL;
+	fq.flags = 0;
+	if (dy) {
+		p0.y += dy;
+		fq.p0 = &obj->pos;
+		fq.p1 = &p0;
+		fq.startseg = seg;
+		fq.rad = obj->size / 2;
+		if (find_vector_intersection(&fq, &hit) != HIT_NONE)
+			return 0;
+		seg = hit.hit_seg;
+		if (seg < 0)
+			return 0;
+	}
+	vm_vec_scale_add(&p1, &p0, dir, PROBE);
+	fq.p0 = &p0;
+	fq.p1 = &p1;
+	fq.startseg = seg;
+	fq.rad = obj->size / 2;
+	if (find_vector_intersection(&fq, &hit) == HIT_NONE)
+		return 1;
+	if (hit.hit_type == HIT_WALL && hit.hit_side_seg >= 0) {
+		int w = Segments[hit.hit_side_seg].sides[hit.hit_side].wall_num;
+		if (w >= 0 && Walls[w].type == WALL_DOOR)
+			return 1;
+	}
+	return 0;
+}
+
+// The ship is flown at a fixed height over the floor, so an opening or door
+// set higher or lower in a wall would stop it. When the way ahead is blocked
+// at this height but open a little higher or lower, return that height.
+static int step_height(object *obj, vms_vector *move, fix *target)
+{
+	vms_vector dir = *move;
+	int i;
+
+	dir.y = 0;
+	if (vm_vec_mag_quick(&dir) < F1_0 / 1000)
+		return 0;
+	vm_vec_normalize_quick(&dir);
+	if (probe_open(obj, 0, &dir))
+		return 0;
+	for (i = 3; i <= 45; i += 3) {
+		if (probe_open(obj, i2f(i), &dir)) {
+			*target = obj->pos.y + i2f(i);
+			return 1;
+		}
+		if (probe_open(obj, -i2f(i), &dir)) {
+			*target = obj->pos.y - i2f(i);
+			return 1;
+		}
+	}
+	return 0;
+}
+
 // Which ways out of this segment go up or down (open sides facing mostly
-// up or down that the ship can fly through)? bit 0 = up, bit 1 = down.
+// up or down that the ship can fly through)? bit 0 = up, bit 1 = down;
+// bit 2 / bit 3 = a closed door up / down (it opens when the ship bumps it).
 static int vertical_openings(int segnum)
 {
 	segment *seg = &Segments[segnum];
@@ -139,13 +207,20 @@ static int vertical_openings(int segnum)
 
 	compute_segment_center(&c, seg);
 	for (side = 0; side < MAX_SIDES_PER_SEGMENT; side++) {
-		if (seg->children[side] < 0 || !(WALL_IS_DOORWAY(seg, side) & WID_FLY_FLAG))
+		int up, door = 0;
+		if (seg->children[side] < 0)
 			continue;
+		if (!(WALL_IS_DOORWAY(seg, side) & WID_FLY_FLAG)) {
+			int w = seg->sides[side].wall_num;
+			if (w < 0 || Walls[w].type != WALL_DOOR || (Walls[w].flags & WALL_DOOR_LOCKED))
+				continue;
+			door = 1;
+		}
 		compute_center_point_on_side(&sc, seg, side);
 		vm_vec_sub(&d, &sc, &c);
 		vm_vec_normalize_quick(&d);
-		if (d.y > F1_0 * 6 / 10) ways |= 1;
-		if (d.y < -F1_0 * 6 / 10) ways |= 2;
+		up = d.y > F1_0 * 6 / 10 ? 1 : d.y < -F1_0 * 6 / 10 ? 2 : 0;
+		ways |= door ? up << 2 : up;
 	}
 	return ways;
 }
@@ -162,7 +237,11 @@ static void lift_hint(int segnum)
 	ways = vertical_openings(segnum);
 	if (ways && ways != last_ways && GameTime - last_time > i2f(3)) {
 		last_time = GameTime;
-		if (ways == 3)
+		if (ways & 8)
+			HUD_init_message("Door below: hold Q / LB to fly into it");
+		else if (ways & 4)
+			HUD_init_message("Door above: hold E / RB to fly into it");
+		else if (ways == 3)
 			HUD_init_message("Shaft: E / RB up, Q / LB down");
 		else if (ways == 1)
 			HUD_init_message("Way up: hold E / RB");
@@ -174,7 +253,7 @@ static void lift_hint(int segnum)
 
 void topdown_flying_controls(object *obj)
 {
-	static fix hold_y;
+	static fix hold_y, step_y, step_until = 0;
 	static int hold_valid = 0, last_seg = -1;
 	vms_vector move, up = {0, F1_0, 0}, fvec;
 	fix mx, mz, vy, target;
@@ -190,6 +269,19 @@ void topdown_flying_controls(object *obj)
 	}
 	if ((obj->type != OBJ_PLAYER) || (obj->id != Player_num))
 		return;
+
+	{	// Testing: D2D_TD_WARP=<segment> starts the ship in that segment.
+		static int warped = 0;
+		const char *w = getenv("D2D_TD_WARP");
+		if (w && !warped) {
+			int s = atoi(w);
+			warped = 1;
+			if (s >= 0 && s <= Highest_segment_index) {
+				compute_segment_center(&obj->pos, &Segments[s]);
+				obj_relink(obj - Objects, s);
+			}
+		}
+	}
 
 	// --- Aim: right stick if it's pushed, else the mouse (if it was the
 	// last thing used), else the direction of movement on a gamepad.
@@ -252,8 +344,17 @@ void topdown_flying_controls(object *obj)
 		fix floor_y = 0, ceil_y = 0;
 		int has_floor = ray_y(obj, -RAY_LEN, &floor_y);
 		int has_ceil = ray_y(obj, RAY_LEN, &ceil_y);
+		fix st;
 
-		if ((vertical_openings(obj->segnum) & 2) && hold_valid) {
+		if (step_height(obj, &move, &st)) {
+			step_y = st;
+			step_until = GameTime + F1_0;
+		}
+		if (step_until > GameTime && (move.x || move.z)) {
+			// Lining up with an opening ahead: keep that height for a
+			// moment after it's clear, so the ship gets through.
+			target = step_y;
+		} else if ((vertical_openings(obj->segnum) & 2) && hold_valid) {
 			// Over a drop: stay at this height until told to go down.
 			target = hold_y;
 		} else if (has_floor) {
@@ -296,5 +397,83 @@ void topdown_flying_controls(object *obj)
 				obj->mtype.phys_info.velocity.x >> 16, obj->mtype.phys_info.velocity.y >> 16,
 				obj->mtype.phys_info.velocity.z >> 16, hold_y >> 16);
 		}
+	}
+}
+
+/* Vertical auto-aim. The view is flat, so the player can only aim left and
+ * right; a robot hovering above or below the ship's height would never be
+ * hit. When a robot (or the reactor) lies close to the aim line, tilt the
+ * shot up or down so it reaches the robot's height. The left/right
+ * direction is left exactly as aimed. */
+#define AIM_CONE_COS	0x0f6a6	/* cos(15.5 deg) */
+#define AIM_RANGE		i2f(400)
+#define AIM_HEIGHT		i2f(90)
+
+void topdown_aim(object *obj, vms_vector *pos, int segnum, vms_vector *dir)
+{
+	vms_vector flat = *dir;
+	fix best = AIM_CONE_COS, flat_len;
+	int i, best_obj = -1;
+	vms_vector best_to;
+
+	if (!topdown_active() || obj != ConsoleObject)
+		return;
+	flat.y = 0;
+	flat_len = vm_vec_normalize_quick(&flat);
+	if (flat_len < F1_0 / 4)
+		return;
+
+	for (i = 0; i <= Highest_object_index; i++) {
+		object *t = &Objects[i];
+		vms_vector to;
+		fix d, dot;
+		if (t->type != OBJ_ROBOT && t->type != OBJ_CNTRLCEN)
+			continue;
+		if (t->flags & (OF_SHOULD_BE_DEAD | OF_EXPLODING))
+			continue;
+		vm_vec_sub(&to, &t->pos, pos);
+		if (labs(to.y) > AIM_HEIGHT)
+			continue;
+		to.y = 0;
+		d = vm_vec_mag_quick(&to);
+		if (d < F1_0 || d > AIM_RANGE)
+			continue;
+		dot = fixdiv(vm_vec_dot(&to, &flat), d);
+		if (dot <= best)
+			continue;
+		{	/* must be able to see it */
+			fvi_query fq;
+			fvi_info hit;
+			fq.p0 = pos;
+			fq.startseg = segnum;
+			fq.p1 = &t->pos;
+			fq.rad = 0;
+			fq.thisobjnum = obj - Objects;
+			fq.ignore_obj_list = NULL;
+			fq.flags = FQ_TRANSWALL;
+			if (find_vector_intersection(&fq, &hit) != HIT_NONE)
+				continue;
+		}
+		best = dot;
+		best_obj = i;
+		vm_vec_sub(&best_to, &t->pos, pos);
+	}
+	if (best_obj < 0)
+		return;
+
+	/* Same left/right direction, climbing or sinking to the target. */
+	{
+		vms_vector h = best_to;
+		fix hd;
+		h.y = 0;
+		hd = vm_vec_dot(&h, &flat);	/* distance along the aim line */
+		if (hd < F1_0)
+			return;
+		dir->x = flat.x;
+		dir->z = flat.z;
+		dir->y = fixdiv(best_to.y, hd);
+		vm_vec_normalize_quick(dir);
+		if (getenv("D2D_DEBUG_TOPDOWN"))
+			fprintf(stderr, "td: aim at object %d, %d up, %d ahead\n", best_obj, best_to.y >> 16, hd >> 16);
 	}
 }

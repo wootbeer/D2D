@@ -20,6 +20,7 @@ extern int Topdown_draw_viewer;	// render_object() draws the Viewer too
 extern int Topdown_ship_sx, Topdown_ship_sy;
 
 int topdown_active(void);
+void topdown_aim(object *obj, vms_vector *pos, int segnum, vms_vector *dir);
 void topdown_render_frame(fix eye_offset);	// render.c
 void topdown_filter_controls(void);		// end of controls_read_all()
 void topdown_flying_controls(object *obj);	// replaces read_flying_controls()

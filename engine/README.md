@@ -38,6 +38,8 @@ parts (Java/JNI glue, EGL, OpenSL ES audio, touch controls) for PC.
 | `main/inferno.c` | **D2D:** no DOS `FILES=` check (it opened `/dev/random`, which Windows lacks); Quit skips the Android outro screen |
 | `main/menu.c` | **D2D:** single-player menus: no Multiplayer, View Demo or auto-demo; Options is sound, brightness and video only (Android gamepad/touch/gyro/mission-picker items removed) |
 | `main/gauges.c`, `main/game.c` | **D2D:** no centre reticle in top-down; full-screen HUD by default, no cockpit art |
+| `main/game.c` | **D2D:** Print Screen saves the OpenGL frame (`platform_save_screenshot`); the original copied the screen canvas, which has no pixels here, and crashed |
+| `main/laser.c` | **D2D:** player shots tilt up/down toward a robot near the aim line (`topdown_aim`) |
 
 The Android build is unaffected by these.
 

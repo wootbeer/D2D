@@ -2000,6 +2000,20 @@ void game_render_frame()
 void do_photos();
 void level_with_floor();
 
+#ifdef D2D_SDL3
+/* The screen canvas has no pixels in the OpenGL renderer (copying it crashed),
+ * so read the frame from OpenGL instead and save it next to the exe. */
+extern int platform_save_screenshot(char *name, int len);
+void save_screen_shot(int automap_flag)
+{
+	char name[64];
+	(void)automap_flag;
+	if (platform_save_screenshot(name, sizeof(name)))
+		HUD_init_message("Screenshot saved: %s", name);
+	else
+		HUD_init_message("Screenshot failed");
+}
+#else
 void save_screen_shot(int automap_flag)
 {
 	fix t1;
@@ -2061,6 +2075,7 @@ void save_screen_shot(int automap_flag)
 	key_flush();
 	start_time();
 }
+#endif
 
 //initialize flying
 void fly_init(object *obj)

@@ -13,6 +13,7 @@ void input_init(void);
 void input_end_frame(void);
 /* Append a line to d2d.log (next to the exe). */
 void platform_log(const char *fmt, ...);
+void platform_music_kill(void);		/* stop music at once (crash/fatal) */
 
 /* Gamepads (gamepad.c). */
 #include <stdbool.h>

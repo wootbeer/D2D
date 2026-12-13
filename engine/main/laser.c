@@ -35,6 +35,7 @@ static char rcsid[] = "$Id: laser.c 2.6 1995/04/05 13:18:31 mike Exp $";
 #include "bm.h"
 #include "object.h"
 #include "laser.h"
+#include "topdown.h"
 #include "segment.h"
 #include "fvi.h"
 #include "segpoint.h"
@@ -804,6 +805,9 @@ void Laser_player_fire_spread_delay(object *obj, int laser_type, int gun_num, fi
 		vm_vec_scale_add2(&LaserDir, &obj->orient.rvec, spreadr);
 		vm_vec_scale_add2(&LaserDir, &obj->orient.uvec, spreadu);
 	}
+#ifdef D2D_SDL3
+	topdown_aim(obj, &LaserPos, LaserSeg, &LaserDir);
+#endif
 
 	objnum = Laser_create_new( &LaserDir, &LaserPos, LaserSeg, obj-Objects, laser_type, make_sound );
 	if (objnum == -1)

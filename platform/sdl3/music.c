@@ -49,6 +49,15 @@ void hmp_stop(hmp_file *hmp)
 	}
 }
 
+/* Called on crashes and fatal errors so the music doesn't play on with no
+ * game window (MCI plays from its own thread). */
+void platform_music_kill(void)
+{
+	music_loop = false;
+	mciSendStringA("close all", NULL, 0, NULL);
+	music_open = false;
+}
+
 void hmp_setvolume(hmp_file *hmp, int volume)
 {
 	(void) hmp;
@@ -93,6 +102,7 @@ int hmp_play(hmp_file *hmp, bool loop)
 
 #else   /* no system MIDI synthesizer: silent for now */
 
+void platform_music_kill(void) { }
 void hmp_stop(hmp_file *hmp) { (void) hmp; }
 void hmp_setvolume(hmp_file *hmp, int volume) { (void) hmp; (void) volume; }
 int hmp_play(hmp_file *hmp, bool loop) { (void) hmp; (void) loop; return 0; }

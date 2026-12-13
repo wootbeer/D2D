@@ -181,6 +181,25 @@ static void test_gamepad(bool flight)
 		return;
 	SDL_SetJoystickVirtualAxis(j, SDL_GAMEPAD_AXIS_LEFTX, flight ? 32767 : 0);
 	SDL_SetJoystickVirtualAxis(j, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, flight ? 32767 : -32768);
+	/* D2D_TEST_GAMEPAD=buttons: also tap each flight button in turn */
+	if (flight && !SDL_strcmp(SDL_getenv("D2D_TEST_GAMEPAD"), "buttons")) {
+		static const int seq[] = { SDL_GAMEPAD_BUTTON_NORTH, SDL_GAMEPAD_BUTTON_EAST,
+			SDL_GAMEPAD_BUTTON_DPAD_LEFT, SDL_GAMEPAD_BUTTON_DPAD_RIGHT, SDL_GAMEPAD_BUTTON_SOUTH,
+			SDL_GAMEPAD_BUTTON_WEST, SDL_GAMEPAD_BUTTON_DPAD_UP, SDL_GAMEPAD_BUTTON_DPAD_DOWN,
+			SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, SDL_GAMEPAD_BUTTON_BACK };
+		static Uint64 next = 0;
+		static int i = 0, down = 0;
+		Uint64 now = SDL_GetTicks();
+		if (!next) next = now + 3000;
+		if (now >= next) {
+			int b = seq[i % (int) SDL_arraysize(seq)];
+			if (!down) platform_log("test pad: button %d", b);
+			SDL_SetJoystickVirtualButton(j, b, !down);
+			if (down) i++;
+			down = !down;
+			next = now + (down ? 300 : 1200);
+		}
+	}
 }
 
 /* Called after each event pump: triggers, and the left stick in menus. */

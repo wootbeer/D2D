@@ -93,6 +93,43 @@ static void restore_frame(void)
 	if (blend) glEnable(GL_BLEND);
 }
 
+static void write_frame_bmp(const char *name)
+{
+	GLint w, h;
+	SDL_Surface *s;
+	getRenderBufferSize(&w, &h);
+	s = SDL_CreateSurface(w, h, SDL_PIXELFORMAT_ABGR8888);
+	if (!s)
+		return;
+	glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, s->pixels);
+	SDL_FlipSurface(s, SDL_FLIP_VERTICAL);
+	if (!SDL_SaveBMP(s, name))
+		platform_log("screenshot %s failed: %s", name, SDL_GetError());
+	SDL_DestroySurface(s);
+}
+
+/* Print Screen: pick the next free screenNN.bmp next to the exe. The frame is
+ * read just before the next buffer swap, when the back buffer is complete. */
+static char pending_shot[1100];
+int platform_save_screenshot(char *name, int len)
+{
+	int i;
+	for (i = 0; i < 1000; i++) {
+		char path[1100];
+		FILE *f;
+		snprintf(path, sizeof(path), "%s/screen%03d.bmp", Document_path ? Document_path : ".", i);
+		f = fopen(path, "rb");
+		if (f) {
+			fclose(f);
+			continue;
+		}
+		snprintf(pending_shot, sizeof(pending_shot), "%s", path);
+		snprintf(name, len, "screen%03d.bmp", i);
+		return 1;
+	}
+	return 0;
+}
+
 /* Optional: -screenshot-every <n> writes frame n, 2n, ... as BMP (testing). */
 static void maybe_screenshot(void)
 {
@@ -103,18 +140,14 @@ static void maybe_screenshot(void)
 	}
 	frame++;
 	if (every > 0 && frame % every == 0) {
-		GLint w, h;
-		SDL_Surface *s;
 		char name[1100];
-		getRenderBufferSize(&w, &h);
-		s = SDL_CreateSurface(w, h, SDL_PIXELFORMAT_ABGR8888);
-		if (!s)
-			return;
-		glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, s->pixels);
-		SDL_FlipSurface(s, SDL_FLIP_VERTICAL);
 		snprintf(name, sizeof(name), "%s/shot%05d.bmp", Document_path ? Document_path : ".", frame);
-		SDL_SaveBMP(s, name);
-		SDL_DestroySurface(s);
+		write_frame_bmp(name);
+	}
+	if (pending_shot[0]) {
+		write_frame_bmp(pending_shot);
+		platform_log("screenshot saved: %s", pending_shot);
+		pending_shot[0] = 0;
 	}
 }
 
