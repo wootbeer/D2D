@@ -22,6 +22,7 @@ extern int Topdown_ship_sx, Topdown_ship_sy;
 int topdown_active(void);
 void topdown_aim(object *obj, vms_vector *pos, int segnum, vms_vector *dir);
 int topdown_side_vertical(int segnum, int side, vms_vector *centre);
+int topdown_floor_below(object *obj, fix *floor_y);
 int topdown_marker_dir(int segnum, int side, vms_vector *centre, int *target);	// 0, 1 up, 2 down
 typedef struct { short x, y; short dir, target; fix dist; } Topdown_marker;	// dir 1 up
 #define TOPDOWN_MAX_MARKERS 16

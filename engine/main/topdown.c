@@ -136,6 +136,13 @@ static int ray_y(object *obj, fix dy, fix *hit_y)
 	return 0;
 }
 
+// Height of the floor straight below the object (for the renderer's lower
+// cut); returns 0 if there is none within RAY_LEN.
+int topdown_floor_below(object *obj, fix *floor_y)
+{
+	return ray_y(obj, -RAY_LEN, floor_y);
+}
+
 // Flat play: hovering over a door in the floor for a moment opens it (the
 // ship then sinks through by following the floor). Keys still apply.
 static void floor_door_check(object *obj)

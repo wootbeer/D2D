@@ -2198,7 +2198,7 @@ void topdown_render_frame(fix eye_offset)
 {
 	object *ship = ConsoleObject;		//(Viewer is the death camera while dying)
 	vms_matrix m;
-	fix cut_y, reach;
+	fix cut_y, below_y, reach;
 	int s, i, n_segs, n_objs;
 	g3s_point pt;
 
@@ -2254,6 +2254,14 @@ void topdown_render_frame(fix eye_offset)
 		}
 		cut_y = ship->pos.y + cut;
 	}
+	//The lower cut follows the floor under the ship: lifted high up a
+	//tall room (E), the floor must not be cut away (all black).
+	{
+		fix floor_y;
+		below_y = ship->pos.y - TOPDOWN_BELOW;
+		if (topdown_floor_below(ship, &floor_y) && floor_y - i2f(10) < below_y)
+			below_y = floor_y - i2f(10);
+	}
 	reach = Topdown_height * 2 + i2f(40);
 	n_segs = 0;
 	for (s = 0; s <= Highest_segment_index && n_segs < MAX_RENDER_SEGS; s++) {
@@ -2266,7 +2274,7 @@ void topdown_render_frame(fix eye_offset)
 			if (y < miny) miny = y;
 			if (y > maxy) maxy = y;
 		}
-		if (miny > cut_y || maxy < ship->pos.y - TOPDOWN_DEPTH)
+		if (miny > cut_y || maxy < below_y + TOPDOWN_BELOW - TOPDOWN_DEPTH)
 			continue;
 		compute_segment_center(&c, seg);
 		if (labs(c.x - ship->pos.x) > reach || labs(c.z - ship->pos.z) > reach)
@@ -2310,7 +2318,7 @@ void topdown_render_frame(fix eye_offset)
 		//...and a floor plane a little below the ship: deeper rooms and the
 		//walls running down to them stay black instead of smearing across
 		//the screen.
-		v.y = ship->pos.y - TOPDOWN_BELOW;
+		v.y = below_y;
 		g3_rotate_point(&pt, &v);
 		eq[0] = 0; eq[1] = 0; eq[2] = 1; eq[3] = f2fl(pt.p3_vec.z);
 		glClipPlane(GL_CLIP_PLANE1, eq);
@@ -2344,13 +2352,13 @@ void topdown_render_frame(fix eye_offset)
 			// Partly or wholly outside the band that is drawn: show it
 			// whole if the ship can see it, otherwise not at all (a model
 			// cut through by the clip planes shows its insides).
-			if (obj != ship && (obj->pos.y + obj->size > cut_y || obj->pos.y - obj->size < ship->pos.y - TOPDOWN_BELOW)) {
+			if (obj != ship && (obj->pos.y + obj->size > cut_y || obj->pos.y - obj->size < below_y)) {
 				fvi_query fq;
 				fvi_info hit;
 				if (obj->type != OBJ_ROBOT && obj->type != OBJ_WEAPON && obj->type != OBJ_POWERUP &&
 					obj->type != OBJ_HOSTAGE && obj->type != OBJ_FIREBALL && obj->type != OBJ_CNTRLCEN)
 					continue;
-				if (labs(obj->pos.y - ship->pos.y) > TOPDOWN_DEPTH)
+				if (obj->pos.y - ship->pos.y > TOPDOWN_DEPTH || below_y + TOPDOWN_BELOW - obj->pos.y > TOPDOWN_DEPTH)
 					continue;
 				fq.p0 = &ship->pos;
 				fq.startseg = ship->segnum;
