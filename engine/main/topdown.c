@@ -12,6 +12,7 @@
  * weapon select, automap and the menus are left alone.
  */
 #include <stdlib.h>
+#include <stdio.h>
 
 #include "inferno.h"
 #include "game.h"
@@ -151,5 +152,16 @@ void topdown_flying_controls(object *obj)
 			ft = (Player_ship->max_thrust >> 15) + 1;
 
 		vm_vec_scale(&obj->mtype.phys_info.thrust, fixdiv(Player_ship->max_thrust, ft));
+	}
+
+	if (getenv("D2D_DEBUG_TOPDOWN")) {
+		static fix last = 0;
+		if (GameTime - last > F1_0 / 2) {
+			last = GameTime;
+			fprintf(stderr, "td: ft=%d keys=%d,%d pos=%d,%d,%d thrust=%d,%d,%d vel=%d,%d,%d\n", FrameTime, mx, mz,
+				obj->pos.x >> 16, obj->pos.y >> 16, obj->pos.z >> 16,
+				obj->mtype.phys_info.thrust.x, obj->mtype.phys_info.thrust.y, obj->mtype.phys_info.thrust.z,
+				obj->mtype.phys_info.velocity.x, obj->mtype.phys_info.velocity.y, obj->mtype.phys_info.velocity.z);
+		}
 	}
 }

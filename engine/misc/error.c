@@ -153,6 +153,11 @@ void Error(char *fmt,...)
 
 #ifdef ANDROID_NDK
 	__android_log_print(ANDROID_LOG_FATAL, "DescentCrash", "Error() called -- %s", exit_message);
+#elif defined(D2D_SDL3)
+	{
+		extern void platform_fatal(const char *msg);
+		platform_fatal(exit_message + 1);	// skip the leading newline
+	}
 #else
 	fprintf(stderr, "Descent: Error() called -- %s\n", exit_message);
 #endif

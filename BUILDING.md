@@ -89,3 +89,9 @@ pitch, turn, bank, slide, accelerate/reverse, cruise or rear view in
 top-down mode; those bindings are ignored. With `-firstperson` all of
 Descent's default controls work as before (Options → Customize), and the
 mouse is captured and steers.
+
+## If it closes on start
+
+Fatal errors and crashes now show a message box; a crash also writes
+`d2d-crash.txt` next to the game with the crash address, which maps to a
+function with `nm -n d2d.exe` on the same build.

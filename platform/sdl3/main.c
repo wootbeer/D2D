@@ -10,7 +10,8 @@
  *   -width <w> -height <h>   game resolution (default 1280x960)
  *   -fullscreen      borderless fullscreen at the desktop resolution
  *   -novsync         don't wait for vertical sync
- *   -nomouseflight   mouse doesn't steer the ship
+ *   -nomouseflight   first person: mouse doesn't steer the ship
+ *   -firstperson     original first-person view (see engine/main/topdown.c)
  */
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
@@ -19,8 +20,14 @@
 #include <stdlib.h>
 #include <string.h>
 #include <ctype.h>
+#include <stdint.h>
 
 #include "platform.h"
+
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#endif
 
 extern int descent_main(int argc, char **argv);
 extern const char *Resource_path;
@@ -30,6 +37,46 @@ SDL_Window *platform_window;
 int platform_game_w = 1280, platform_game_h = 960;
 int platform_mouse_flight = 1;
 volatile int platform_quit_requested = 0;
+
+/* Fatal errors: the console window closes with the game, so show them. */
+void platform_fatal(const char *msg)
+{
+	fprintf(stderr, "%s\n", msg);
+	SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "D2D", msg, platform_window);
+}
+
+static void fail(const char *what)
+{
+	char msg[512];
+	snprintf(msg, sizeof(msg), "%s:\n%s", what, SDL_GetError());
+	platform_fatal(msg);
+}
+
+#ifdef _WIN32
+/* A crash would otherwise just close the window. Say where it happened
+ * (the address maps to a function with nm/addr2line on the same build)
+ * and keep a copy in d2d-crash.txt. */
+static LONG WINAPI crash_handler(EXCEPTION_POINTERS *ep)
+{
+	char msg[512];
+	HMODULE exe = GetModuleHandleA(NULL);
+	unsigned long long addr = (unsigned long long) (uintptr_t) ep->ExceptionRecord->ExceptionAddress;
+	unsigned long long base = (unsigned long long) (uintptr_t) exe;
+	FILE *f;
+
+	snprintf(msg, sizeof(msg),
+		"D2D crashed.\n\nException 0x%08lx at d2d.exe+0x%llx (address 0x%llx).\n\n"
+		"This was saved to d2d-crash.txt; please send it along.",
+		(unsigned long) ep->ExceptionRecord->ExceptionCode, addr - base, addr);
+	f = fopen("d2d-crash.txt", "w");
+	if (f) {
+		fprintf(f, "%s\n", msg);
+		fclose(f);
+	}
+	MessageBoxA(NULL, msg, "D2D", MB_OK | MB_ICONERROR);
+	return EXCEPTION_EXECUTE_HANDLER;
+}
+#endif
 
 static int has_file(const char *dir, const char *name)
 {
@@ -89,6 +136,10 @@ int main(int argc, char **argv)
 	char **args;
 	SDL_GLContext gl;
 
+#ifdef _WIN32
+	SetUnhandledExceptionFilter(crash_handler);
+#endif
+
 	for (i = 1; i < argc; i++) {
 		if (!SDL_strcasecmp(argv[i], "-data") && i + 1 < argc) data_arg = argv[++i];
 		else if (!SDL_strcasecmp(argv[i], "-width") && i + 1 < argc) platform_game_w = atoi(argv[++i]);
@@ -99,7 +150,7 @@ int main(int argc, char **argv)
 	}
 
 	if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_GAMEPAD)) {
-		fprintf(stderr, "SDL_Init failed: %s\n", SDL_GetError());
+		fail("SDL_Init failed");
 		return 1;
 	}
 
@@ -127,12 +178,12 @@ int main(int argc, char **argv)
 	platform_window = SDL_CreateWindow("D2D", platform_game_w, platform_game_h,
 		SDL_WINDOW_OPENGL | (fullscreen ? SDL_WINDOW_FULLSCREEN | SDL_WINDOW_BORDERLESS : 0));
 	if (!platform_window) {
-		fprintf(stderr, "SDL_CreateWindow failed: %s\n", SDL_GetError());
+		fail("Can't create the window");
 		return 1;
 	}
 	gl = SDL_GL_CreateContext(platform_window);
 	if (!gl) {
-		fprintf(stderr, "OpenGL context failed: %s\n", SDL_GetError());
+		fail("Can't start OpenGL (is the graphics driver installed?)");
 		return 1;
 	}
 	SDL_GL_SetSwapInterval(vsync ? 1 : 0);

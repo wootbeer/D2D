@@ -49,8 +49,8 @@ reachable (the rest are sealed areas such as robot spawner interiors).
 1. ~~Proof of concept: maps + reachability for all levels.~~
 2. ~~Engine on PC:~~ original Descent 1 boots and plays on PC (SDL3 +
    OpenGL): menus, briefings, keyboard, mouse, sound effects. The Windows
-   .exe cross-compiles; it still needs a run on real Windows (Wine can't run
-   in the build container).
+   .exe is tested under Wine (menus, pilot file, top-down play); a 64-bit
+   Windows crash in font loading (`long` is 32-bit there) is fixed.
 3. Top-down view and controls. **Done so far:** overhead camera with a cut
    plane just above the ship, the ship drawn from above, twin-stick
    controls (screen-relative WASD, ship faces the mouse, mouse buttons

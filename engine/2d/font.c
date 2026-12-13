@@ -149,7 +149,7 @@ COPYRIGHT 1993-1998 PARALLAX SOFTWARE CORPORATION.  ALL RIGHTS RESERVED.
 #define FWIDTHS      FONT->ft_widths
 #define FONT_HEADER_SIZE	28
 
-#if defined(__LP64__)
+#if defined(__LP64__) || defined(_WIN64)	// 64-bit pointers (Windows is LLP64)
 #define FONT_HEADER_OFFSET 24
 #else
 #define FONT_HEADER_OFFSET 8
