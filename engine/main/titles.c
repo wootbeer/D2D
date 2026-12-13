@@ -315,7 +315,12 @@ int show_title_screen( char * filename, int allow_keys )
 	// before the skip visibly registers. Only these intro-logo fades are shortened;
 	// gr_sync_display() itself and every other fade in the game (menus, level end,
 	// death, etc.) are untouched.
+#ifdef D2D_SDL3
+	gr_palette_fade_in(New_pal, 1, allow_keys);	// D2D: no fade, just show it
+	key_flush();
+#else
 	gr_palette_fade_in(New_pal, 12, allow_keys);
+#endif
 
 	gr_palette_load( New_pal );
 	timer	= timer_get_fixed_seconds() + i2f(3);
@@ -325,6 +330,9 @@ int show_title_screen( char * filename, int allow_keys )
 		// is checked first (short-circuiting) so a screen that doesn't accept skip
 		// input at all doesn't consume a pending A press meant for a later one.
 		if ( allow_keys && (mouse_button_down_count(0, NULL, NULL) > 0 || gamepad_menu_confirm_poll()) ) break;
+#ifdef D2D_SDL3
+		if ( allow_keys && key_inkey() > 0 ) break;	// any key or gamepad button skips
+#endif
 		if ( timer_get_fixed_seconds() > timer ) break;
 
 		#ifdef ARCADE
@@ -341,7 +349,11 @@ int show_title_screen( char * filename, int allow_keys )
 		#endif
 	}
 	// Shortened to match the fade-in above -- see that comment for why.
+#ifdef D2D_SDL3
+	gr_palette_fade_out(New_pal, 1, allow_keys);
+#else
 	gr_palette_fade_out(New_pal, 12, allow_keys);
+#endif
 	free(title_bm.bm_data);
 #ifdef OGLES
 	glDeleteTextures(1, &title_bm.bm_ogles_tex_id);

@@ -24,14 +24,129 @@ void hmp_init(void) {}
 __declspec(dllimport) unsigned int __stdcall mciSendStringA(const char *command,
 	char *ret, unsigned int ret_len, void *callback_window);
 
-static bool music_open = false, music_loop = false, music_muted = false;
+/* MCI has no volume control (and the synthesizer's own volume would change
+ * the sound effects' too), so the music volume is baked into the MIDI file:
+ * note velocities and channel-volume controllers are scaled, and the song is
+ * restarted where it was when the volume changes. */
+static bool music_open = false, music_loop = false, music_paused = false;
+static unsigned char *song = NULL;	/* unscaled MIDI */
+static unsigned int song_len = 0;
+static int music_volume = 64;		/* 0..127 */
+static int applied_volume = -1;		/* volume baked into the open file */
 static SDL_TimerID loop_timer = 0;
+
+static unsigned int read_var(const unsigned char *b, unsigned int len, unsigned int *i)
+{
+	unsigned int v = 0;
+	while (*i < len) {
+		unsigned char c = b[(*i)++];
+		v = (v << 7) | (c & 0x7f);
+		if (!(c & 0x80))
+			break;
+	}
+	return v;
+}
+
+static void scale_midi(unsigned char *b, unsigned int len, int volume)
+{
+	unsigned int pos, hl;
+	if (len < 14 || SDL_memcmp(b, "MThd", 4))
+		return;
+	hl = (b[4] << 24) | (b[5] << 16) | (b[6] << 8) | b[7];
+	pos = 8 + hl;
+	while (pos + 8 <= len) {
+		unsigned int tl = (b[pos + 4] << 24) | (b[pos + 5] << 16) | (b[pos + 6] << 8) | b[pos + 7];
+		unsigned int i = pos + 8, end = pos + 8 + tl;
+		unsigned char status = 0;
+		if (end > len)
+			end = len;
+		if (!SDL_memcmp(b + pos, "MTrk", 4)) {
+			while (i < end) {
+				read_var(b, end, &i);			/* delta time */
+				if (i >= end)
+					break;
+				if (b[i] >= 0x80)
+					status = b[i++];
+				if (status == 0xff) {			/* meta */
+					unsigned int l;
+					i++;
+					l = read_var(b, end, &i);
+					i += l;
+					status = 0;
+				} else if (status == 0xf0 || status == 0xf7) {	/* sysex */
+					unsigned int l = read_var(b, end, &i);
+					i += l;
+					status = 0;
+				} else if (status >= 0x80) {
+					int type = status & 0xf0;
+					if (type == 0xc0 || type == 0xd0) {
+						i += 1;
+					} else {
+						if (i + 1 >= end)
+							break;
+						if (type == 0x90 && b[i + 1] > 0) {
+							int v = b[i + 1] * volume / 127;
+							b[i + 1] = (unsigned char) (v < 1 ? 1 : v);
+						} else if (type == 0xb0 && b[i] == 7) {
+							b[i + 1] = (unsigned char) (b[i + 1] * volume / 127);
+						}
+						i += 2;
+					}
+				} else {
+					break;	/* malformed: leave the rest alone */
+				}
+			}
+		}
+		pos += 8 + tl;
+	}
+}
+
+/* (Re)open the song with the current volume and play it from 'from_ms'. */
+static int open_song(unsigned int from_ms)
+{
+	char path[1024], cmd[1200];
+	unsigned char *buf;
+	FILE *f;
+
+	if (music_open) {
+		mciSendStringA("stop d2dmusic", NULL, 0, NULL);
+		mciSendStringA("close d2dmusic", NULL, 0, NULL);
+		music_open = false;
+	}
+	if (!song)
+		return -1;
+	buf = malloc(song_len);
+	if (!buf)
+		return -1;
+	SDL_memcpy(buf, song, song_len);
+	scale_midi(buf, song_len, music_volume);
+	snprintf(path, sizeof(path), "%s\\d2d-music.mid", Document_path ? Document_path : ".");
+	f = fopen(path, "wb");
+	if (!f) {
+		free(buf);
+		return -1;
+	}
+	fwrite(buf, 1, song_len, f);
+	fclose(f);
+	free(buf);
+
+	snprintf(cmd, sizeof(cmd), "open \"%s\" type sequencer alias d2dmusic", path);
+	if (mciSendStringA(cmd, NULL, 0, NULL) != 0)
+		return -1;
+	mciSendStringA("set d2dmusic time format milliseconds", NULL, 0, NULL);
+	music_open = true;
+	applied_volume = music_volume;
+	music_paused = false;
+	snprintf(cmd, sizeof(cmd), "play d2dmusic from %u", from_ms);
+	mciSendStringA(cmd, NULL, 0, NULL);
+	return 0;
+}
 
 static Uint32 SDLCALL loop_check(void *userdata, SDL_TimerID id, Uint32 interval)
 {
 	char mode[32] = "";
 	(void) userdata; (void) id;
-	if (music_open && music_loop && !music_muted) {
+	if (music_open && music_loop && !music_paused) {
 		mciSendStringA("status d2dmusic mode", mode, sizeof(mode), NULL);
 		if (!SDL_strcmp(mode, "stopped"))
 			mciSendStringA("play d2dmusic from 0", NULL, 0, NULL);
@@ -61,40 +176,46 @@ void platform_music_kill(void)
 void hmp_setvolume(hmp_file *hmp, int volume)
 {
 	(void) hmp;
-	/* The MCI sequencer has no volume control: treat 0 as pause. */
-	music_muted = volume <= 0;
-	if (music_open)
-		mciSendStringA(music_muted ? "pause d2dmusic" : "resume d2dmusic", NULL, 0, NULL);
+	if (volume < 0) volume = 0;
+	if (volume > 127) volume = 127;
+	music_volume = volume;
+	if (!music_open)
+		return;
+	if (volume == 0) {			/* off, or the game is paused */
+		if (!music_paused)
+			mciSendStringA("pause d2dmusic", NULL, 0, NULL);
+		music_paused = true;
+	} else if (volume == applied_volume) {
+		if (music_paused)
+			mciSendStringA("resume d2dmusic", NULL, 0, NULL);
+		music_paused = false;
+	} else {				/* new volume: re-bake, carry on */
+		char pos[32] = "";
+		mciSendStringA("status d2dmusic position", pos, sizeof(pos), NULL);
+		open_song((unsigned int) strtoul(pos, NULL, 10));
+	}
 }
 
 int hmp_play(hmp_file *hmp, bool loop)
 {
 	unsigned char *midbuf = NULL;
 	unsigned int midlen = 0;
-	char path[1024], cmd[1200];
-	FILE *f;
 
 	hmp_stop(hmp);
 	hmp2mid(hmp, &midbuf, &midlen);
 	if (!midbuf)
 		return -1;
-	snprintf(path, sizeof(path), "%s\\d2d-music.mid", Document_path ? Document_path : ".");
-	f = fopen(path, "wb");
-	if (!f) {
-		free(midbuf);
-		return -1;
-	}
-	fwrite(midbuf, 1, midlen, f);
-	fclose(f);
-	free(midbuf);
-
-	snprintf(cmd, sizeof(cmd), "open \"%s\" type sequencer alias d2dmusic", path);
-	if (mciSendStringA(cmd, NULL, 0, NULL) != 0)
-		return -1;
-	music_open = true;
+	free(song);
+	song = midbuf;
+	song_len = midlen;
 	music_loop = loop;
-	if (!music_muted)
-		mciSendStringA("play d2dmusic from 0", NULL, 0, NULL);
+	if (music_volume <= 0) {		/* load it, start when turned up */
+		if (open_song(0) == 0) {
+			mciSendStringA("pause d2dmusic", NULL, 0, NULL);
+			music_paused = true;
+		}
+	} else if (open_song(0) != 0)
+		return -1;
 	if (!loop_timer)
 		loop_timer = SDL_AddTimer(1000, loop_check, NULL);
 	return 0;

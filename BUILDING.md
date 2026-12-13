@@ -89,21 +89,24 @@ Top-down (the default):
 | Esc | Start | game menu |
 | Print Screen | | screenshot (`screen000.bmp`… next to `d2d.exe`) |
 
+Any key, click or gamepad button skips the logo screens. Options → Video
+Options has Show FPS Counter and Show Level Timer. Settings are saved when
+you leave Options.
+
 In menus the gamepad's D-pad or left stick moves, A selects and B goes
 back. Gamepads can be plugged in at any time.
 
 With `-screenmove`, W A S D move up / left / down / right on the screen
 instead.
 
-The ship hovers above the floor and follows ramps and steps by itself.
-Where the level continues up or down (a shaft, or a room open to a floor
-below) it holds its height instead of falling, and the HUD says
-"Way down: hold Q / LB" (or up / E / RB). Level 1, for example, carries
-on through the floor of the first room. Doors set in a floor or ceiling
-open when the ship flies into them: the HUD says "Door below: hold Q / LB"
-(or above / E / RB). The map also marks the ways up and down at the
-ship's level with blinking "E: UP" / "Q: DOWN" labels. When an opening or door in a wall sits higher or
-lower than the ship, flying at it lifts or lowers the ship to line up.
+The ship hovers above the floor and follows it wherever it goes: ramps,
+steps, and drops through openings in the floor, so the level plays flat.
+Hovering over a door in the floor for a moment opens it (keys still
+apply). Flying at an opening or door set higher or lower in a wall lifts
+or lowers the ship to line up with it. Only shafts and doors leading up
+need a key: E / RB (Q / LB goes down on purpose). Blinking "E: UP" and
+"DOWN" labels mark the ways up and down that lead to another area, one
+label per opening.
 
 Robots, shots and pickups above or below the cut-away are drawn whole
 when the ship has a clear line of sight to them.

@@ -2176,7 +2176,7 @@ static td_item td_objs[MAX_OBJECTS];
 
 void topdown_render_frame(fix eye_offset)
 {
-	object *ship = Viewer;
+	object *ship = ConsoleObject;		//(Viewer is the death camera while dying)
 	vms_matrix m;
 	fix cut_y, reach;
 	int s, i, n_segs, n_objs;
@@ -2354,26 +2354,19 @@ void topdown_render_frame(fix eye_offset)
 	glDisable(GL_CLIP_PLANE0);
 	glDisable(GL_CLIP_PLANE1);
 
-	//--- markers for the ways up and down from the ship's level: open
-	//--- floors / ceilings (and doors in them) of segments at its height.
+	//--- markers for the ways up and down from the ship's level that lead
+	//--- somewhere else (see topdown_marker_dir()).
 	Topdown_num_markers = 0;
 	for (i = 0; i < n_segs && Topdown_num_markers < TOPDOWN_MAX_MARKERS; i++) {
-		segment *seg = &Segments[td_segs[i].num];
-		fix miny = F1_0 * 0x7fff, maxy = -F1_0 * 0x7fff;
-		int v, side;
-		for (v = 0; v < MAX_VERTICES_PER_SEGMENT; v++) {
-			fix y = Vertices[seg->verts[v]].y;
-			if (y < miny) miny = y;
-			if (y > maxy) maxy = y;
-		}
-		if (maxy < ship->pos.y - i2f(4) || miny > ship->pos.y + i2f(4))
-			continue;
+		int side;
 		for (side = 0; side < MAX_SIDES_PER_SEGMENT; side++) {
 			vms_vector sc;
-			int dir = topdown_side_vertical(td_segs[i].num, side, &sc), k, sx, sy;
-			if (!dir || (dir == 1 && sc.y < ship->pos.y) || (dir == 2 && sc.y > ship->pos.y))
+			int target, dir = topdown_marker_dir(td_segs[i].num, side, &sc, &target), k, sx, sy;
+			fix d;
+			if (!dir)
 				continue;
 			sc.y = ship->pos.y;		// mark it at the ship's level
+			d = vm_vec_dist_quick(&sc, &ship->pos);
 			g3_rotate_point(&pt, &sc);
 			g3_project_point(&pt);
 			if (pt.p3_flags & PF_OVERFLOW)
@@ -2382,15 +2375,27 @@ void topdown_render_frame(fix eye_offset)
 			sy = f2i(pt.p3_sy);
 			if (sx < 0 || sy < 0 || sx >= grd_curcanv->cv_bitmap.bm_w || sy >= grd_curcanv->cv_bitmap.bm_h)
 				continue;
+			//one marker per place it leads to (the nearest opening), and
+			//none piled on top of each other
 			for (k = 0; k < Topdown_num_markers; k++)
-				if (Topdown_markers[k].dir == dir && abs(Topdown_markers[k].x - sx) < 90 &&
-					abs(Topdown_markers[k].y - sy) < 90)
+				if (Topdown_markers[k].dir == dir && (Topdown_markers[k].target == target ||
+					(abs(Topdown_markers[k].x - sx) < 90 && abs(Topdown_markers[k].y - sy) < 90)))
 					break;
-			if (k < Topdown_num_markers || Topdown_num_markers >= TOPDOWN_MAX_MARKERS)
+			if (k < Topdown_num_markers) {
+				if (d < Topdown_markers[k].dist) {
+					Topdown_markers[k].x = sx;
+					Topdown_markers[k].y = sy;
+					Topdown_markers[k].dist = d;
+				}
+				continue;
+			}
+			if (Topdown_num_markers >= TOPDOWN_MAX_MARKERS)
 				continue;
 			Topdown_markers[k].x = sx;
 			Topdown_markers[k].y = sy;
 			Topdown_markers[k].dir = dir;
+			Topdown_markers[k].target = target;
+			Topdown_markers[k].dist = d;
 			Topdown_num_markers++;
 		}
 	}

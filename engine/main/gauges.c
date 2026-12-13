@@ -1257,6 +1257,8 @@ void sb_show_lives()
 
 }
 
+int Show_level_timer = 0;	// D2D: level timer on the HUD, off by default
+
 #ifndef RELEASE
 
 #ifdef PIGGY_USE_PAGING
@@ -1276,7 +1278,7 @@ void show_time()
 
 	gr_scale_printf(grd_curcanv->cv_w-25*f2fl(Scale_factor),grd_curcanv->cv_h-36*f2fl(Scale_factor),Scale_factor,Scale_factor,"%d:%02d", mins, secs);
 
-#ifdef PIGGY_USE_PAGING
+#if defined(PIGGY_USE_PAGING) && !defined(D2D_SDL3)	// D2D: no texture-cache debug readout
 	{
 		char text[25];
 		int w,h,aw;
@@ -2361,10 +2363,15 @@ void draw_hud()
 			}
 		}
 
+		#ifdef D2D_SDL3
+		if (Show_level_timer)		// Options > Video Options
+			show_time();
+		#else
 		#ifdef NETWORK
 		#ifndef RELEASE
 		if (!(Game_mode&GM_MULTI && Show_kill_list))
 			show_time();
+		#endif
 		#endif
 		#endif
 		if (Cockpit_mode != CM_LETTERBOX && (!Use_player_head_angles)

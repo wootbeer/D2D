@@ -41,7 +41,9 @@ parts (Java/JNI glue, EGL, OpenSL ES audio, touch controls) for PC.
 | `main/game.c` | **D2D:** Print Screen saves the OpenGL frame (`platform_save_screenshot`); the original copied the screen canvas, which has no pixels here, and crashed |
 | `main/laser.c` | **D2D:** player shots tilt up/down toward a robot near the aim line (`topdown_aim`) |
 | `main/fuelcen.c` | **D2D:** energy center sound plays 4×/s (as in Descent 2), not every frame |
-| `main/menu.c`, `main/game.c` | **D2D:** Quit asks first; Shift+Esc no longer quits instantly |
+| `main/menu.c`, `main/game.c` | **D2D:** Quit asks first; Shift+Esc no longer quits instantly; Show Level Timer option; settings saved on leaving Options |
+| `main/gauges.c`, `main/config.c` | **D2D:** level timer only when Show Level Timer is on (`ShowLevelTimer` in descent.cfg); no texture-cache KB readout |
+| `main/titles.c` | **D2D:** logo screens skip on any key or button, no fades |
 
 The Android build is unaffected by these.
 

@@ -615,6 +615,7 @@ static int Video_settings_dirty = 0;
 // a normal persisted option -- see the "Show FPS Counter" checkbox below -- toggleable from
 // both the title-screen and in-game pause menu versions of this submenu, unlike render scale.
 extern int framerate_on;
+extern int Show_level_timer;
 
 byte	Render_depths[NUM_DETAIL_LEVELS-1] =								{ 6,  9, 12, 15, 20};
 byte	Max_perspective_depths[NUM_DETAIL_LEVELS-1] =					{ 1,  2,  3,  5,  8};
@@ -698,6 +699,9 @@ void do_detail_level_menu_custom_menuset(int nitems, newmenu_item * items, int *
 	// FPS counter toggle -- offered from both menu locations, so it always exists, but its
 	// index shifts by title_extra when the title-only rows above are also present.
 	framerate_on = items[5 + title_extra].value;
+#ifdef D2D_SDL3
+	Show_level_timer = items[6 + title_extra].value;
+#endif
 }
 
 void set_custom_detail_vars(void)
@@ -841,12 +845,21 @@ void do_detail_level_menu_custom(void)
 		m[5 + title_extra].type = NM_TYPE_CHECK;
 		m[5 + title_extra].text = "Show FPS Counter";
 		m[5 + title_extra].value = framerate_on;
+#ifdef D2D_SDL3
+		m[6 + title_extra].type = NM_TYPE_CHECK;
+		m[6 + title_extra].text = "Show Level Timer";
+		m[6 + title_extra].value = Show_level_timer;
+#endif
 
 		// Used to be followed by a stray "lo   hi" NM_TYPE_TEXT row (TXT_LO_HI) -- a leftover
 		// slider-endpoint legend from the original DOS UI that never made sense as a standalone
 		// row in this custom submenu. See the "stray text at the bottom of Video Options" report.
 
+#ifdef D2D_SDL3
+		s = newmenu_do1(NULL, "Video Options", 7 + title_extra, m, do_detail_level_menu_custom_menuset, s);
+#else
 		s = newmenu_do1(NULL, "Video Options", 6 + title_extra, m, do_detail_level_menu_custom_menuset, s);
+#endif
 	} while (s > -1);
 
 	set_custom_detail_vars();
@@ -1164,6 +1177,7 @@ void do_options_menu()
 		digi_play_midi_song( NULL, NULL, NULL, 0 );
 
 	write_player_file();
+	WriteConfigFile();	// volumes and brightness live in descent.cfg
 }
 #else
 void do_options_menu()
