@@ -1343,6 +1343,13 @@ int newmenu_do3( char * title, char * subtitle, int nitems, newmenu_item * item,
 		} else {
 			k = key_inkey();
 		}
+#ifdef D2D_SDL3
+		{	// window close button: ask over this menu
+			extern int d2d_quit_check(void);
+			if (d2d_quit_check())
+				k = -1;
+		}
+#endif
 
 		if (subfunction)
 			(*subfunction)(nitems,item,&k,choice);

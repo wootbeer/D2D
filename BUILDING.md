@@ -104,18 +104,26 @@ steps, and drops through openings in the floor, so the level plays flat.
 Hovering over a door in the floor for a moment opens it (keys still
 apply). Flying at an opening or door set higher or lower in a wall lifts
 or lowers the ship to line up with it. Only shafts and doors leading up
-need a key: E / RB (Q / LB goes down on purpose). Blinking "E: UP" and
-"DOWN" labels mark the ways up and down that lead to another area, one
-label per opening.
+need a key: E / RB (Q / LB goes down on purpose). A blinking "E: UP"
+label marks each way up that leads to another area; ways down are taken
+automatically and are not marked.
+
+Doors in walls are drawn flat as coloured strips: blue, red or gold for
+key doors, amber for the rest. Secret doors look like the wall around
+them.
 
 Robots, shots and pickups above or below the cut-away are drawn whole
 when the ship has a clear line of sight to them.
 
 Abort Game (Esc menu) goes back to the main menu. Quit and the window's
-close button ask first.
+close button ask first, with the game's own Yes / No box.
 
 Shots aim themselves up or down at a robot near the aim line (within
 about 15° left or right), since the view gives no way to aim vertically.
+A shot that would graze a robot goes straight at it.
+
+The camera follows the ship smoothly, so bumping into robots does not
+shake the view.
 
 Single player only: the menus have no Multiplayer or View Demo, and
 Options is sound volume, brightness and video detail.

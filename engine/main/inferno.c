@@ -1958,4 +1958,24 @@ void d2d_quit_now(void)
 	platform_clean_exit();
 	exit(0);
 }
+
+// The close button was pressed (platform/sdl3/input.c sets the flag): ask
+// with the game's own Yes/No box. Called from menu loops and the game menu.
+// Returns 1 if it asked (and the player chose to keep playing).
+int d2d_quit_check(void)
+{
+	extern volatile int platform_quit_requested;
+	static int asking = 0;
+	int choice;
+
+	if (!platform_quit_requested || asking)
+		return 0;
+	platform_quit_requested = 0;
+	asking = 1;
+	choice = nm_messagebox(NULL, 2, TXT_YES, TXT_NO, "Quit D2D?");
+	asking = 0;
+	if (choice == 0)
+		d2d_quit_now();
+	return 1;
+}
 #endif

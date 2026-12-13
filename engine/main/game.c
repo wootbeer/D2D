@@ -2988,6 +2988,14 @@ void ReadControls() {
 	static fix newdemo_single_frame_time;
 	int mouse_x, mouse_y;
 
+#ifdef D2D_SDL3
+	{	// window close button: leave flight the way Esc does; do_game_menu() asks
+		extern volatile int platform_quit_requested;
+		if (platform_quit_requested && Function_mode == FMODE_GAME)
+			Function_mode = FMODE_MENU;
+	}
+#endif
+
 #ifdef ARCADE
 	if (Arcade_mode)	{
 		int coins;
@@ -4218,6 +4226,19 @@ void GameLoop(int RenderFlag, int ReadControlsFlag)
 void do_game_menu() {
 	int choice;
 	newmenu_item items[5];
+#ifdef D2D_SDL3
+	{	// the window's close button sends Esc to get here: ask, don't show the menu
+		extern volatile int platform_quit_requested;
+		extern int d2d_quit_check(void);
+		if (platform_quit_requested) {
+			In_screen = true;
+			d2d_quit_check();
+			In_screen = false;
+			Function_mode = FMODE_GAME;
+			return;
+		}
+	}
+#endif
 	// Cheats live directly on the pause menu, under "Options...", rather than as an Options
 	// submenu entry. Still single-player only,
 	// the same restriction the typed cheat codes enforce (see the FINAL_CHEATS handlers

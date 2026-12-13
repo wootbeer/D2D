@@ -381,6 +381,33 @@ static int leads_elsewhere(int child)
 	return found;
 }
 
+// Markers on the map for the ways up and down near the ship (filled in by
+// topdown_render_frame(), drawn with the HUD).
+Topdown_marker Topdown_markers[TOPDOWN_MAX_MARKERS];
+int Topdown_num_markers = 0;
+
+void topdown_draw_markers(void)
+{
+	int i;
+	if (!topdown_active())
+		return;
+	gr_set_curfont(GAME_FONT);
+	for (i = 0; i < Topdown_num_markers; i++) {
+		Topdown_marker *m = &Topdown_markers[i];
+		const char *txt = "E: UP";
+		int w, h, aw;
+		// Blink slowly so it reads as a marker, not part of the level.
+		if ((GameTime >> 15) & 1)
+			gr_set_fontcolor(m->dir == 1 ? gr_getcolor(0, 31, 31) : gr_getcolor(31, 31, 0), -1);
+		else
+			gr_set_fontcolor(m->dir == 1 ? gr_getcolor(0, 20, 20) : gr_getcolor(20, 20, 0), -1);
+		gr_get_string_size((char *)txt, &w, &h, &aw);
+		w = f2i(fixmul(Scale_factor, i2f(w)));
+		h = f2i(fixmul(Scale_factor, i2f(h)));
+		gr_scale_printf(m->x - w / 2, m->y - h / 2, Scale_factor, Scale_factor, "%s", txt);
+	}
+}
+
 static int seg_mark_dir(int segnum, int want);
 
 // Openings in neighbouring segments of the level (a long slot in a ceiling,
@@ -438,32 +465,6 @@ int topdown_marker_dir(int segnum, int side, vms_vector *centre, int *target)
 	return mark_cache[segnum][side];
 }
 
-// Markers on the map for the ways up and down near the ship (filled in by
-// topdown_render_frame(), drawn with the HUD).
-Topdown_marker Topdown_markers[TOPDOWN_MAX_MARKERS];
-int Topdown_num_markers = 0;
-
-void topdown_draw_markers(void)
-{
-	int i;
-	if (!topdown_active())
-		return;
-	gr_set_curfont(GAME_FONT);
-	for (i = 0; i < Topdown_num_markers; i++) {
-		Topdown_marker *m = &Topdown_markers[i];
-		const char *txt = m->dir == 1 ? "E: UP" : "DOWN";
-		int w, h, aw;
-		// Blink slowly so it reads as a marker, not part of the level.
-		if ((GameTime >> 15) & 1)
-			gr_set_fontcolor(m->dir == 1 ? gr_getcolor(0, 31, 31) : gr_getcolor(31, 31, 0), -1);
-		else
-			gr_set_fontcolor(m->dir == 1 ? gr_getcolor(0, 20, 20) : gr_getcolor(20, 20, 0), -1);
-		gr_get_string_size((char *)txt, &w, &h, &aw);
-		w = f2i(fixmul(Scale_factor, i2f(w)));
-		h = f2i(fixmul(Scale_factor, i2f(h)));
-		gr_scale_printf(m->x - w / 2, m->y - h / 2, Scale_factor, Scale_factor, "%s", txt);
-	}
-}
 
 static void lift_hint(int segnum)
 {
@@ -653,7 +654,7 @@ void topdown_flying_controls(object *obj)
 
 	if (getenv("D2D_DEBUG_TOPDOWN")) {
 		static fix last = 0;
-		if (GameTime - last > F1_0 / 2) {
+		if (GameTime - last > F1_0 / 2 || getenv("D2D_DEBUG_EVERYFRAME")) {
 			last = GameTime;
 			fprintf(stderr, "td: seg=%d pos=%d,%d,%d vel=%d,%d,%d target_y=%d\n", obj->segnum,
 				obj->pos.x >> 16, obj->pos.y >> 16, obj->pos.z >> 16,
@@ -670,7 +671,7 @@ void topdown_flying_controls(object *obj)
  * direction is left exactly as aimed. */
 #define AIM_CONE_COS	0x0f6a6	/* cos(15.5 deg) */
 #define AIM_RANGE		i2f(400)
-#define AIM_HEIGHT		i2f(90)
+#define AIM_HEIGHT		i2f(120)
 
 void topdown_aim(object *obj, vms_vector *pos, int segnum, vms_vector *dir)
 {
@@ -724,18 +725,27 @@ void topdown_aim(object *obj, vms_vector *pos, int segnum, vms_vector *dir)
 	if (best_obj < 0)
 		return;
 
-	/* Same left/right direction, climbing or sinking to the target. */
 	{
 		vms_vector h = best_to;
-		fix hd;
+		fix hd, side;
 		h.y = 0;
 		hd = vm_vec_dot(&h, &flat);	/* distance along the aim line */
 		if (hd < F1_0)
 			return;
-		dir->x = flat.x;
-		dir->z = flat.z;
-		dir->y = fixdiv(best_to.y, hd);
-		vm_vec_normalize_quick(dir);
+		/* How far to the side of the aim line it is. If the aim is on (or
+		 * nearly on) the robot, shoot straight at it: the two wing guns
+		 * fire parallel and could pass either side of a small robot. */
+		side = labs(fixmul(h.x, flat.z) - fixmul(h.z, flat.x));
+		if (side < Objects[best_obj].size + i2f(6)) {
+			*dir = best_to;
+			vm_vec_normalize_quick(dir);
+		} else {
+			/* Same left/right direction, climbing or sinking to it. */
+			dir->x = flat.x;
+			dir->z = flat.z;
+			dir->y = fixdiv(best_to.y, hd);
+			vm_vec_normalize_quick(dir);
+		}
 		if (getenv("D2D_DEBUG_TOPDOWN"))
 			fprintf(stderr, "td: aim at object %d, %d up, %d ahead\n", best_obj, best_to.y >> 16, hd >> 16);
 	}

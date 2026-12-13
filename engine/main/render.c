@@ -590,12 +590,29 @@ void render_face(int segnum, int sidenum, int nv, short *vp, int tmap1, int tmap
 		int i;
 #ifdef D2D_SDL3
 		//Top-down: walls are seen nearly edge-on and their textures smear,
-		//so steep faces go black (slopes fade in). Doors and blastable
-		//walls stay lit so they can be found.
+		//so steep faces go black (slopes fade in). Steep doors are drawn
+		//as flat strips in their key colour (amber if no key) so they can
+		//be found without a skewed texture; secret (hidden) doors stay
+		//dark like the walls around them.
 		fix td_scale = F1_0;
 		int td_wall = Segments[segnum].sides[sidenum].wall_num;
-		if (Topdown_rendering && (td_wall == -1 ||
-			(Walls[td_wall].type != WALL_DOOR && Walls[td_wall].type != WALL_BLASTABLE))) {
+		if (Topdown_rendering && td_wall != -1 && Walls[td_wall].type == WALL_DOOR &&
+			labs(norm->y) < F1_0*6/10 && Walls[td_wall].clip_num >= 0 &&
+			!(WallAnims[Walls[td_wall].clip_num].flags & WCF_HIDDEN)) {
+			int c;
+			for (i=0;i<nv;i++)
+				pointlist[i] = &Segment_points[vp[i]];
+			switch (Walls[td_wall].keys) {
+				case KEY_BLUE:	c = gr_find_closest_color_current(10, 20, 63); break;
+				case KEY_RED:	c = gr_find_closest_color_current(63, 10, 10); break;
+				case KEY_GOLD:	c = gr_find_closest_color_current(63, 55, 10); break;
+				default:	c = gr_find_closest_color_current(50, 32, 8); break;
+			}
+			gr_setcolor(c);
+			g3_draw_poly(nv, pointlist);
+			return;
+		}
+		if (Topdown_rendering) {
 			fix ny = labs(norm->y);
 			td_scale = fixdiv(ny - F1_0/4, F1_0*35/100);
 			if (td_scale < 0) td_scale = 0;
@@ -2187,7 +2204,23 @@ void topdown_render_frame(fix eye_offset)
 	//A camera far away with a narrow field of view keeps the walls of
 	//deep rooms from fanning out across the screen (close to an
 	//orthographic map) while the ship stays the same size on screen.
-	Viewer_eye = ship->pos;
+	//The camera follows the ship through a short low-pass: bumping into a
+	//robot moves the ship back and forth a unit every frame, which shook
+	//the whole screen when the camera was locked to it.
+	{
+		static vms_vector cam;
+		static int cam_valid = 0;
+		fix k = fixdiv(FrameTime, F1_0 / 12);
+		if (k > F1_0 || k <= 0)
+			k = F1_0;
+		if (!cam_valid || vm_vec_dist_quick(&cam, &ship->pos) > i2f(40))
+			k = F1_0;		//first frame, new level, warp: jump there
+		cam.x += fixmul(ship->pos.x - cam.x, k);
+		cam.y += fixmul(ship->pos.y - cam.y, k);
+		cam.z += fixmul(ship->pos.z - cam.z, k);
+		cam_valid = 1;
+		Viewer_eye = cam;
+	}
 	Viewer_eye.y += Topdown_height * TOPDOWN_TELE;
 
 	m.rvec.x = F1_0; m.rvec.y = 0;     m.rvec.z = 0;
@@ -2354,7 +2387,7 @@ void topdown_render_frame(fix eye_offset)
 	glDisable(GL_CLIP_PLANE0);
 	glDisable(GL_CLIP_PLANE1);
 
-	//--- markers for the ways up and down from the ship's level that lead
+	//--- markers for the ways up from the ship's level that lead
 	//--- somewhere else (see topdown_marker_dir()).
 	Topdown_num_markers = 0;
 	for (i = 0; i < n_segs && Topdown_num_markers < TOPDOWN_MAX_MARKERS; i++) {
@@ -2363,7 +2396,7 @@ void topdown_render_frame(fix eye_offset)
 			vms_vector sc;
 			int target, dir = topdown_marker_dir(td_segs[i].num, side, &sc, &target), k, sx, sy;
 			fix d;
-			if (!dir)
+			if (dir != 1)		//only ways up: drops are taken automatically
 				continue;
 			sc.y = ship->pos.y;		// mark it at the ship's level
 			d = vm_vec_dist_quick(&sc, &ship->pos);

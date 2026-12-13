@@ -259,6 +259,14 @@ int local_key_inkey(void)
 
 	rval = key_inkey();
 
+#ifdef D2D_SDL3
+	{	// window close button during briefings: ask
+		extern int d2d_quit_check(void);
+		if (d2d_quit_check())
+			return 0;
+	}
+#endif
+
 	// Simulate enter key for touches
 	if ( mouse_button_down_count(0, NULL, NULL) ) {
 		rval = KEY_ENTER;

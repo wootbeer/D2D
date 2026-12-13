@@ -152,35 +152,13 @@ void platform_pump_events(void)
 	update_mouse_capture();
 	while (SDL_PollEvent(&ev)) {
 		switch (ev.type) {
-		case SDL_EVENT_QUIT: {
-			/* The window's close button: ask first, then quit from
-			 * wherever the game is. */
-			static const SDL_MessageBoxButtonData buttons[] = {
-				{ SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 1, "Quit" },
-				{ SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "Keep playing" },
-			};
-			SDL_MessageBoxData box;
-			int answer = 0;
-			extern void d2d_quit_now(void);
-			SDL_zero(box);
-			box.flags = SDL_MESSAGEBOX_INFORMATION;
-			box.window = platform_window;
-			box.title = "D2D";
-			box.message = "Quit D2D?";
-			box.numbuttons = 2;
-			box.buttons = buttons;
-			if (mouse_captured) {
-				SDL_SetWindowRelativeMouseMode(platform_window, false);
-				mouse_captured = false;	/* update_mouse_capture() puts it back */
-			}
-			if (!SDL_ShowMessageBox(&box, &answer) || answer == 1) {
-				platform_log("window closed");
-				platform_quit_requested = 1;
-				d2d_quit_now();
-			}
-			update_mouse_capture();
+		case SDL_EVENT_QUIT:
+			/* The window's close button: the game asks with its own Yes/No
+			 * box (d2d_quit_check(), from menus; in flight ReadControls()
+			 * leaves for the game menu, which asks). */
+			platform_log("close button");
+			platform_quit_requested = 1;
 			break;
-		}
 		case SDL_EVENT_KEY_DOWN:
 		case SDL_EVENT_KEY_UP:
 			if (ev.key.scancode < SDL_SCANCODE_COUNT && sdl_to_dos[ev.key.scancode]) {
