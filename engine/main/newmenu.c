@@ -2046,6 +2046,12 @@ ReadFileNames:
 			if (mouse_x == -1 && mouse_y == -1) {
 				initialized = 0;
 				first_item = -1;
+#ifdef D2D_SDL3
+				// the cue is used up: without this it fires again on every
+				// pass and the screen is never shown (black after a resume)
+				mouse_down = 0;
+				mouse_x = mouse_y = 0;
+#endif
 				goto ReadFileNames;
 			}
 

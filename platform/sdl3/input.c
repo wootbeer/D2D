@@ -234,6 +234,9 @@ void platform_pump_events(void)
 			}
 			break;
 #ifdef __ANDROID__
+		case SDL_EVENT_RENDER_DEVICE_RESET:
+			platform_log("GL context was lost and recreated");
+			break;
 		case SDL_EVENT_DID_ENTER_FOREGROUND: {
 			extern int platform_resumed;
 			platform_resumed = 1;

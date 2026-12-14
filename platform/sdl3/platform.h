@@ -24,6 +24,7 @@ void gamepad_handle_event(const union SDL_Event *ev);
 void gamepad_update(void);
 void gamepad_mouse_used(void);
 void gamepad_raw_key(int raw, bool down);
+void platform_gl_defaults(void);
 int gamepad_take_zoom(void);
 
 #endif

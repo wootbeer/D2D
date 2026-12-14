@@ -270,6 +270,21 @@ static const char *find_data_dir(const char *arg)
 	return NULL;
 }
 
+/* GL state the engine expects to find already set (also after the context
+ * is replaced on Android, see render.c). */
+void platform_gl_defaults(void)
+{
+	int pw, ph;
+	SDL_GetWindowSizeInPixels(platform_window, &pw, &ph);
+	glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+	glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+	glEnable(GL_CULL_FACE);
+	glCullFace(GL_BACK);
+	glViewport(0, 0, pw, ph);
+	glEnable(GL_BLEND);
+	glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+}
+
 int main(int argc, char **argv)
 {
 	const char *data_arg = NULL;
@@ -393,17 +408,7 @@ int main(int argc, char **argv)
 	/* GL state the engine expects to find already set: on Android it is set
 	 * by DescentView.initEgl() in Java, not by the C code. Without blending,
 	 * transparent pixels (around font glyphs, etc.) draw as solid white. */
-	{
-		int pw, ph;
-		SDL_GetWindowSizeInPixels(platform_window, &pw, &ph);
-		glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
-		glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-		glEnable(GL_CULL_FACE);
-		glCullFace(GL_BACK);
-		glViewport(0, 0, pw, ph);
-		glEnable(GL_BLEND);
-		glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-	}
+	platform_gl_defaults();
 	/* The engine's coordinates are game pixels: if the OS gave a different
 	 * drawable size (HiDPI), render at the game size and let GL scale. */
 	{

@@ -227,7 +227,11 @@ void showRenderBuffer(void)
 		if (!platform_in_flight())
 			save_frame();
 #endif
-		SDL_GL_SwapWindow(platform_window);
+		if (!SDL_GL_SwapWindow(platform_window)) {
+			static int complaints = 0;
+			if (complaints++ < 5)
+				platform_log("swap failed: %s", SDL_GetError());
+		}
 	} else {
 		save_frame();
 		SDL_GL_SwapWindow(platform_window);
@@ -237,24 +241,19 @@ void showRenderBuffer(void)
 	input_end_frame();
 	platform_pump_events();
 #ifdef __ANDROID__
-	/* Back from a pause on a new, empty surface: put the last frame back,
-	 * or a menu waiting for input would stay black. */
+	/* Back from a pause on a new, empty surface: the frame is gone, and a
+	 * menu waiting for input would stay black. The GL context is kept, so
+	 * putting the last frame back is enough. (Descent-Android dropped its
+	 * context and had menus redraw from scratch instead.) */
 	{
 		static EGLSurface last_surf = EGL_NO_SURFACE;
 		EGLSurface surf = eglGetCurrentSurface(EGL_DRAW);
 		if (surf != EGL_NO_SURFACE) {
 			if ((last_surf != EGL_NO_SURFACE && surf != last_surf) || platform_resumed) {
-				platform_log("new surface after a pause: redrawing the last frame");
+				platform_log("new surface after a pause: redrawing");
 				platform_resumed = 0;
 				checked = EGL_NO_SURFACE;	/* (it may have the old one's handle) */
 				restore_frame();
-				/* and the Descent-Android cue for a menu to redraw everything
-				 * (newmenu.c: a tap at -1,-1) */
-				if (!platform_in_flight()) {
-					extern void mouse_handler(short x, short y, bool down);
-					mouse_handler(-1, -1, true);
-					mouse_handler(-1, -1, false);
-				}
 			}
 			last_surf = surf;
 		}
