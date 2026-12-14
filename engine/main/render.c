@@ -2177,6 +2177,10 @@ done_rendering:
 
 #include <OpenGLES/ES1/gl.h>
 #include "topdown.h"
+#include "weapon.h"
+#include "fvi.h"
+#include "polyobj.h"
+#include "gameseq.h"
 
 #define TOPDOWN_CUT		i2f(6)		//clip plane height above the ship
 #define TOPDOWN_TELE	4		//camera distance multiplier (see below)
@@ -2219,6 +2223,238 @@ void td_glow_poly(int nv, vms_vector *v, float r, float g, float b, float a)
 	glDisableClientState(GL_VERTEX_ARRAY);
 	glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 	glDepthMask(GL_TRUE);
+}
+
+//A soft round glow facing the camera: bright in the middle, fading out.
+static void td_glow_disk(vms_vector *pos, fix radius, float r, float g, float b, float a)
+{
+	GLfloat verts[3 * 18], cols[4 * 18];
+	g3s_point p;
+	float cx, cy, cz, rad = f2fl(radius);
+	int i;
+	g3_rotate_point(&p, pos);
+	cx = f2fl(p.p3_vec.x);
+	cy = f2fl(p.p3_vec.y);
+	cz = -f2fl(p.p3_vec.z);	//(view z is squeezed by the zoom: no offset, or the cut clips it)
+	verts[0] = cx; verts[1] = cy; verts[2] = cz;
+	cols[0] = r; cols[1] = g; cols[2] = b; cols[3] = a;
+	for (i = 0; i <= 16; i++) {
+		float t = i * (2.0f * 3.14159265f / 16);
+		verts[(i + 1) * 3] = cx + cosf(t) * rad;
+		verts[(i + 1) * 3 + 1] = cy + sinf(t) * rad;
+		verts[(i + 1) * 3 + 2] = cz;
+		cols[(i + 1) * 4] = r; cols[(i + 1) * 4 + 1] = g; cols[(i + 1) * 4 + 2] = b;
+		cols[(i + 1) * 4 + 3] = 0;
+	}
+	glDisable(GL_TEXTURE_2D);
+	glDepthMask(GL_FALSE);
+	glBlendFunc(GL_SRC_ALPHA, GL_ONE);
+	glEnableClientState(GL_VERTEX_ARRAY);
+	glEnableClientState(GL_COLOR_ARRAY);
+	glDisable(GL_CULL_FACE);
+	glVertexPointer(3, GL_FLOAT, 0, verts);
+	glColorPointer(4, GL_FLOAT, 0, cols);
+	glDrawArrays(GL_TRIANGLE_FAN, 0, 18);
+	glDisableClientState(GL_COLOR_ARRAY);
+	glDisableClientState(GL_VERTEX_ARRAY);
+	glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+	glDepthMask(GL_TRUE);
+	glEnable(GL_CULL_FACE);
+}
+
+//Average colour of a bitmap, brightened to full; 0 if it can't be read.
+static int td_bitmap_color(bitmap_index bi, float *rgb)
+{
+	grs_bitmap *bm;
+	float sr = 0, sg = 0, sb = 0, m;
+	int x, y, n = 0;
+	PIGGY_PAGE_IN(bi);
+	bm = &GameBitmaps[bi.index];
+	if (!bm->bm_data || (bm->bm_flags & BM_FLAG_RLE))
+		return 0;
+	for (y = 0; y < bm->bm_h; y++)
+		for (x = 0; x < bm->bm_w; x++) {
+			int c = bm->bm_data[y * bm->bm_rowsize + x];
+			int l = gr_palette[c * 3] + gr_palette[c * 3 + 1] + gr_palette[c * 3 + 2];
+			if (c == 255 || l < 12)		//transparent, or too dark to be the glow
+				continue;
+			sr += gr_palette[c * 3]; sg += gr_palette[c * 3 + 1]; sb += gr_palette[c * 3 + 2];
+			n++;
+		}
+	m = sr > sg ? sr : sg;
+	if (sb > m) m = sb;
+	if (!n || m <= 0)
+		return 0;
+	rgb[0] = sr / m; rgb[1] = sg / m; rgb[2] = sb / m;
+	return 1;
+}
+
+//Sum the palette colours of a polygon model's flat polygons (lasers are
+//flat-coloured models), walking its program as interp.c does.
+static void td_model_flat_colors(ubyte *p, float *sum, int *n, int depth)
+{
+	#define TDW(o)	(*(short *)(p + (o)))
+	if (depth > 8)
+		return;
+	for (;;) {
+		switch (TDW(0)) {
+		case 0: return;					//OP_EOF
+		case 1: p += TDW(2) * 12 + 4; break;		//OP_DEFPOINTS
+		case 7: p += TDW(2) * 12 + 8; break;		//OP_DEFP_START
+		case 2: {					//OP_FLATPOLY
+			int nv = TDW(2), c = TDW(28) & 255;
+			int l = gr_palette[c * 3] + gr_palette[c * 3 + 1] + gr_palette[c * 3 + 2];
+			if (l >= 12) {
+				sum[0] += gr_palette[c * 3]; sum[1] += gr_palette[c * 3 + 1]; sum[2] += gr_palette[c * 3 + 2];
+				(*n)++;
+			}
+			p += 30 + ((nv & ~1) + 1) * 2;
+			break;
+		}
+		case 3: {					//OP_TMAPPOLY
+			int nv = TDW(2);
+			p += 30 + ((nv & ~1) + 1) * 2 + nv * 12;
+			break;
+		}
+		case 4:						//OP_SORTNORM
+			td_model_flat_colors(p + TDW(28), sum, n, depth + 1);
+			td_model_flat_colors(p + TDW(30), sum, n, depth + 1);
+			p += 32;
+			break;
+		case 5: p += 36; break;				//OP_RODBM
+		case 6:						//OP_SUBCALL
+			td_model_flat_colors(p + TDW(16), sum, n, depth + 1);
+			p += 20;
+			break;
+		case 8: p += 4; break;				//OP_GLOW
+		default: return;
+		}
+	}
+	#undef TDW
+}
+
+//The colour of a weapon's shot: the average of its sprite or its model's
+//texture (worked out once per weapon). Default: burning orange.
+static void td_weapon_color(int id, float *rgb)
+{
+	static float cache[MAX_WEAPON_TYPES][3];
+	static char known[MAX_WEAPON_TYPES];
+	if (id < 0 || id >= MAX_WEAPON_TYPES) {
+		rgb[0] = 1; rgb[1] = 0.6f; rgb[2] = 0.2f;
+		return;
+	}
+	if (!known[id]) {
+		weapon_info *w = &Weapon_info[id];
+		known[id] = 1;
+		cache[id][0] = 1; cache[id][1] = 0.6f; cache[id][2] = 0.2f;
+		if (w->render_type == WEAPON_RENDER_LASER || w->render_type == WEAPON_RENDER_BLOB)
+			td_bitmap_color(w->bitmap, cache[id]);
+		else if (w->render_type == WEAPON_RENDER_POLYMODEL && w->model_num >= 0) {
+			polymodel *pm = &Polygon_models[w->model_num];
+			float sum[3] = { 0, 0, 0 }, m;
+			int n = 0;
+			if (pm->model_data)
+				td_model_flat_colors(pm->model_data, sum, &n, 0);
+			m = sum[0] > sum[1] ? sum[0] : sum[1];
+			if (sum[2] > m) m = sum[2];
+			if (n && m > 0) {
+				cache[id][0] = sum[0] / m; cache[id][1] = sum[1] / m; cache[id][2] = sum[2] / m;
+			} else if (pm->n_textures > 0)
+				td_bitmap_color(ObjBitmaps[ObjBitmapPtrs[pm->first_texture]], cache[id]);
+		}
+		if (getenv("D2D_DEBUG_TOPDOWN")) {
+			fprintf(stderr, "td: glow colour of weapon %d: %.2f %.2f %.2f (render %d model %d)\n", id, cache[id][0], cache[id][1], cache[id][2], w->render_type, w->model_num);
+		}
+	}
+	rgb[0] = cache[id][0]; rgb[1] = cache[id][1]; rgb[2] = cache[id][2];
+}
+
+//Glow around shots and explosions (Options > Laser glow).
+static void td_object_glow(object *obj)
+{
+	float c[3];
+	if (!Topdown_glow)
+		return;
+	if (obj->type == OBJ_WEAPON) {
+		td_weapon_color(obj->id, c);
+		c[0] = c[0] * 0.85f + 0.15f; c[1] = c[1] * 0.85f + 0.15f; c[2] = c[2] * 0.85f + 0.15f;
+		td_glow_disk(&obj->pos, obj->size * 3 + i2f(4), c[0], c[1], c[2], 0.55f);
+	} else if (obj->type == OBJ_FIREBALL) {
+		//fades as the explosion dies down
+		float a = 0.5f;
+		if (obj->lifeleft > 0 && obj->lifeleft < F1_0 / 2)
+			a *= f2fl(obj->lifeleft) * 2;
+		td_glow_disk(&obj->pos, obj->size * 2, 1.0f, 0.6f, 0.2f, a);
+	}
+}
+
+//Headlight: a beam fanning out ahead of the ship, fading out a few ship
+//lengths away and stopped by walls (Options > Headlight).
+#define HEADLIGHT_RAYS	14
+#define HEADLIGHT_LEN	i2f(55)
+#define HEADLIGHT_HALF	0.42f		//half the beam's width, in radians (24 deg)
+static void td_headlight(object *ship)
+{
+	GLfloat verts[3 * (HEADLIGHT_RAYS + 2)], cols[4 * (HEADLIGHT_RAYS + 2)];
+	vms_vector f = ship->orient.fvec, nose;
+	g3s_point p;
+	float ang;
+	int i;
+	if (!Topdown_headlight || (ship->flags & (OF_EXPLODING | OF_SHOULD_BE_DEAD)) || Player_is_dead)
+		return;
+	f.y = 0;
+	if (vm_vec_normalize_quick(&f) < F1_0 / 4)
+		return;
+	ang = atan2f(f2fl(f.x), f2fl(f.z));
+	vm_vec_scale_add(&nose, &ship->pos, &f, ship->size / 2);
+	nose.y -= i2f(2);
+	g3_rotate_point(&p, &nose);
+	verts[0] = f2fl(p.p3_vec.x); verts[1] = f2fl(p.p3_vec.y); verts[2] = -f2fl(p.p3_vec.z);
+	cols[0] = 1.0f; cols[1] = 0.95f; cols[2] = 0.75f; cols[3] = 0.32f;
+	for (i = 0; i <= HEADLIGHT_RAYS; i++) {
+		float t = ang - HEADLIGHT_HALF + (2 * HEADLIGHT_HALF) * i / HEADLIGHT_RAYS;
+		vms_vector end;
+		fvi_query fq;
+		fvi_info hit;
+		fix len = HEADLIGHT_LEN;
+		float k;
+		end = nose;
+		end.x += fixmul(fl2f(sinf(t)), HEADLIGHT_LEN);
+		end.z += fixmul(fl2f(cosf(t)), HEADLIGHT_LEN);
+		fq.p0 = &nose;
+		fq.p1 = &end;
+		fq.startseg = ship->segnum;
+		fq.rad = 0;
+		fq.thisobjnum = ship - Objects;
+		fq.ignore_obj_list = NULL;
+		fq.flags = FQ_TRANSWALL;
+		if (find_vector_intersection(&fq, &hit) == HIT_WALL) {
+			end = hit.hit_pnt;
+			len = vm_vec_dist_quick(&end, &nose);
+		}
+		g3_rotate_point(&p, &end);
+		verts[(i + 1) * 3] = f2fl(p.p3_vec.x);
+		verts[(i + 1) * 3 + 1] = f2fl(p.p3_vec.y);
+		verts[(i + 1) * 3 + 2] = -f2fl(p.p3_vec.z);
+		//a wall close ahead is lit; far off, the beam has faded out
+		k = 1.0f - f2fl(len) / f2fl(HEADLIGHT_LEN);
+		cols[(i + 1) * 4] = 1.0f; cols[(i + 1) * 4 + 1] = 0.95f; cols[(i + 1) * 4 + 2] = 0.75f;
+		cols[(i + 1) * 4 + 3] = 0.32f * k;
+	}
+	glDisable(GL_TEXTURE_2D);
+	glDisable(GL_CULL_FACE);
+	glDepthMask(GL_FALSE);
+	glBlendFunc(GL_SRC_ALPHA, GL_ONE);
+	glEnableClientState(GL_VERTEX_ARRAY);
+	glEnableClientState(GL_COLOR_ARRAY);
+	glVertexPointer(3, GL_FLOAT, 0, verts);
+	glColorPointer(4, GL_FLOAT, 0, cols);
+	glDrawArrays(GL_TRIANGLE_FAN, 0, HEADLIGHT_RAYS + 2);
+	glDisableClientState(GL_COLOR_ARRAY);
+	glDisableClientState(GL_VERTEX_ARRAY);
+	glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+	glDepthMask(GL_TRUE);
+	glEnable(GL_CULL_FACE);
 }
 
 //Glow on the floor (the solid sides facing down) of a segment.
@@ -2402,6 +2638,7 @@ void topdown_render_frame(fix eye_offset)
 		render_segment(td_segs[i].num);
 	Topdown_rendering = 0;
 	td_floor_glows(n_segs);
+	td_headlight(ship);
 
 	//--- objects near the ship, far to near, the ship included. Robots,
 	//--- shots and pickups above the cut (or deep below) would be clipped
@@ -2461,6 +2698,7 @@ void topdown_render_frame(fix eye_offset)
 			glDisable(GL_CLIP_PLANE1);
 		}
 		do_render_object(td_objs[i].num & 0x3fff);
+		td_object_glow(&Objects[td_objs[i].num & 0x3fff]);
 		if (whole) {
 			glEnable(GL_CLIP_PLANE0);
 			glEnable(GL_CLIP_PLANE1);

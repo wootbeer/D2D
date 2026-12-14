@@ -43,6 +43,9 @@
 int Topdown_enabled = 1;
 fix Topdown_height = i2f(80);
 int Topdown_draw_viewer = 0;
+int Topdown_aim_lock = 1;
+int Topdown_headlight = 1;
+int Topdown_glow = 1;
 int Topdown_ship_sx = -1, Topdown_ship_sy = -1;
 
 #define TOPDOWN_MIN_HEIGHT i2f(40)
@@ -578,12 +581,22 @@ void topdown_flying_controls(object *obj)
 
 	// --- Aim: right stick if it's pushed, else the mouse (if it was the
 	// last thing used), else the direction of movement on a gamepad.
+	// Aim lock: let go of the right stick while firing and the ship keeps
+	// the last aim until fire is let go (or the stick is used again).
+	{
+	static int stick_aimed = 0;
+	int firing = Controls.fire_primary_state || Controls.fire_secondary_state;
 	if (platform_gamepad_stick(1, &sx, &sy)) {
 		fvec.x = fl2f(sx);
 		fvec.y = 0;
 		fvec.z = fl2f(-sy);
 		have_aim = 1;
-	} else if (!platform_gamepad_in_use()) {
+		stick_aimed = 1;
+	} else if (Topdown_aim_lock && stick_aimed && firing && platform_gamepad_in_use()) {
+		fvec = obj->orient.fvec;
+		fvec.y = 0;
+		have_aim = 1;
+	} else if ((stick_aimed = 0), !platform_gamepad_in_use()) {
 		platform_get_mouse(&x, &y);
 		dx = x - Topdown_ship_sx;
 		dy = Topdown_ship_sy - y;
@@ -598,6 +611,7 @@ void topdown_flying_controls(object *obj)
 		fvec.y = 0;
 		fvec.z = fl2f(-sy);
 		have_aim = 1;
+	}
 	}
 	if (!have_aim) {
 		fvec = obj->orient.fvec;
@@ -721,14 +735,15 @@ void topdown_flying_controls(object *obj)
  * hit. When a robot (or the reactor) lies close to the aim line, tilt the
  * shot up or down so it reaches the robot's height. The left/right
  * direction is left exactly as aimed. */
-#define AIM_CONE_COS	0x0f6a6	/* cos(15.5 deg) */
+#define AIM_CONE_COS	0x0e803	/* cos(25 deg): wide, like Doom's auto-aim */
 #define AIM_RANGE		i2f(400)
-#define AIM_HEIGHT		i2f(120)
+#define AIM_HEIGHT		i2f(160)
+#define AIM_SAME_COS	0x0ffa4	/* cos(3 deg): a shot along the ship's facing */
 #define AIM_SAFE		i2f(40)	/* a tilted shot must fly this far clear */
 
 void topdown_aim(object *obj, vms_vector *pos, int segnum, vms_vector *dir)
 {
-	vms_vector flat = *dir;
+	vms_vector flat = *dir, face = obj->orient.fvec;
 	fix best = AIM_CONE_COS, flat_len;
 	int i, best_obj = -1;
 	vms_vector best_to;
@@ -739,6 +754,11 @@ void topdown_aim(object *obj, vms_vector *pos, int segnum, vms_vector *dir)
 	flat_len = vm_vec_normalize_quick(&flat);
 	if (flat_len < F1_0 / 4)
 		return;
+	/* The target is picked along the ship's facing, so all the shots of a
+	 * volley (spreadfire, quad lasers) go for the same robot. */
+	face.y = 0;
+	if (vm_vec_normalize_quick(&face) < F1_0 / 4)
+		face = flat;
 
 	for (i = 0; i <= Highest_object_index; i++) {
 		object *t = &Objects[i];
@@ -755,7 +775,7 @@ void topdown_aim(object *obj, vms_vector *pos, int segnum, vms_vector *dir)
 		d = vm_vec_mag_quick(&to);
 		if (d < F1_0 || d > AIM_RANGE)
 			continue;
-		dot = fixdiv(vm_vec_dot(&to, &flat), d);
+		dot = fixdiv(vm_vec_dot(&to, &face), d);
 		if (dot <= best)
 			continue;
 		{	/* must be able to see it */
@@ -789,7 +809,8 @@ void topdown_aim(object *obj, vms_vector *pos, int segnum, vms_vector *dir)
 		 * nearly on) the robot, shoot straight at it: the two wing guns
 		 * fire parallel and could pass either side of a small robot. */
 		side = labs(fixmul(h.x, flat.z) - fixmul(h.z, flat.x));
-		if (side < Objects[best_obj].size + i2f(6)) {
+		/* (not a spread shot: that keeps its own heading, only tilted) */
+		if (side < Objects[best_obj].size + i2f(6) && vm_vec_dot(&flat, &face) > AIM_SAME_COS) {
 			*dir = best_to;
 			vm_vec_normalize_quick(dir);
 		} else {

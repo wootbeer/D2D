@@ -1083,7 +1083,13 @@ int do_laser_firing_player(void)
 			flags = 0;
 
 			if (Primary_weapon == SPREADFIRE_INDEX) {
+#ifdef D2D_SDL3
+				//top-down: always fan out sideways (up and down is lost on
+				//a flat view)
+				if (Spreadfire_toggle || topdown_active())
+#else
 				if (Spreadfire_toggle)
+#endif
 					flags |= LASER_SPREADFIRE_TOGGLED;
 				Spreadfire_toggle = !Spreadfire_toggle;
 			}

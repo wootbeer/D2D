@@ -124,6 +124,9 @@ static char *render_scale_str = "RenderScale";
 static char *aspect_ratio_43_str = "AspectRatio43";
 static char *framerate_on_str = "ShowFPS";
 static char *level_timer_str = "ShowLevelTimer";
+static char *aim_lock_str = "AimLock";
+static char *headlight_str = "Headlight";
+static char *glow_str = "Glow";
 
 
 char config_last_player[CALLSIGN_LEN+1] = "";
@@ -140,6 +143,7 @@ extern int Render_scale_index;
 extern int Aspect_ratio_4_3;
 extern int framerate_on;
 extern int Show_level_timer;
+extern int Topdown_aim_lock, Topdown_headlight, Topdown_glow;
 
 void set_custom_detail_vars(void);
 
@@ -271,6 +275,12 @@ int ReadConfigFile()
 			else if (!strcmp(token, level_timer_str)) {
 				Show_level_timer = strtol(value, NULL, 10) ? 1 : 0;
 			}
+			else if (!strcmp(token, aim_lock_str))
+				Topdown_aim_lock = strtol(value, NULL, 10) ? 1 : 0;
+			else if (!strcmp(token, headlight_str))
+				Topdown_headlight = strtol(value, NULL, 10) ? 1 : 0;
+			else if (!strcmp(token, glow_str))
+				Topdown_glow = strtol(value, NULL, 10) ? 1 : 0;
 			else if (!strcmp(token, joystick_min_str))	{
 				sscanf( value, "%d,%d,%d,%d", &joy_axis_min[0], &joy_axis_min[1], &joy_axis_min[2], &joy_axis_min[3] );
 			} 
@@ -393,6 +403,9 @@ int WriteConfigFile()
 	sprintf (str, "%s=%d\n", framerate_on_str, framerate_on);
 	fputs(str, infile);
 	sprintf (str, "%s=%d\n", level_timer_str, Show_level_timer);
+	fputs(str, infile);
+	sprintf (str, "%s=%d\n%s=%d\n%s=%d\n", aim_lock_str, Topdown_aim_lock,
+		headlight_str, Topdown_headlight, glow_str, Topdown_glow);
 	fputs(str, infile);
 	sprintf (str, "%s=%d,%d,%d,%d\n", joystick_min_str, joy_axis_min[0], joy_axis_min[1], joy_axis_min[2], joy_axis_min[3] );
 	fputs(str, infile);

@@ -60,6 +60,9 @@ static char rcsid[] = "$Id: menu.c 2.5 1995/10/07 13:19:09 john Exp $";
 #ifdef EDITOR
 #include "editor\editor.h"
 #endif
+#ifdef D2D_SDL3
+#include "topdown.h"
+#endif
 
 #define EZERO 0
 
@@ -1054,6 +1057,11 @@ void d2d_options_menuset(int nitems, newmenu_item * items, int *last_key, int ci
 		Config_midi_volume = items[1].value;
 		digi_set_midi_volume( (Config_midi_volume*128)/8 );
 	}
+	if (nitems > 8) {
+		Topdown_aim_lock = items[6].value;
+		Topdown_headlight = items[7].value;
+		Topdown_glow = items[8].value;
+	}
 }
 #endif
 
@@ -1168,7 +1176,7 @@ void do_cheats_menu(void)
 // simply put next to d2d.exe.
 void do_options_menu()
 {
-	newmenu_item m[6];
+	newmenu_item m[9];
 	int i = 0;
 	extern void d2d_gamepad_menu(void);
 
@@ -1179,8 +1187,11 @@ void do_options_menu()
 		m[3].type = NM_TYPE_SLIDER; m[3].text=TXT_BRIGHTNESS; m[3].value=gr_palette_get_gamma(); m[3].min_value=0; m[3].max_value=8;
 		m[4].type = NM_TYPE_MENU; m[4].text="Video Options";
 		m[5].type = NM_TYPE_MENU; m[5].text="Gamepad Buttons";
+		m[6].type = NM_TYPE_CHECK; m[6].text="Aim lock while firing"; m[6].value=Topdown_aim_lock;
+		m[7].type = NM_TYPE_CHECK; m[7].text="Headlight"; m[7].value=Topdown_headlight;
+		m[8].type = NM_TYPE_CHECK; m[8].text="Laser glow"; m[8].value=Topdown_glow;
 
-		i = newmenu_do1( NULL, TXT_OPTIONS, 6, m, d2d_options_menuset, i );
+		i = newmenu_do1( NULL, TXT_OPTIONS, 9, m, d2d_options_menuset, i );
 
 		if (i == 4)
 			do_detail_level_menu_custom();

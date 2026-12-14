@@ -15,6 +15,10 @@
 extern int Topdown_enabled;	// 0 = original first-person game (-firstperson)
 extern fix Topdown_height;	// camera height above the ship
 extern int Topdown_draw_viewer;	// render_object() draws the Viewer too
+// Options (Options menu, saved in descent.cfg)
+extern int Topdown_aim_lock;	// fire held: keep the right stick's last aim
+extern int Topdown_headlight;	// a beam of light ahead of the ship
+extern int Topdown_glow;	// glow around shots, explosions and lit floors
 
 // Screen position of the ship in game-screen pixels, from the last frame.
 extern int Topdown_ship_sx, Topdown_ship_sy;
