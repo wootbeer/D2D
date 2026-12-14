@@ -191,6 +191,9 @@ static char rcsid[] = "$Id: automap.c 2.2 1995/03/21 14:41:26 john Exp $";
 #include "player.h"
 #include "bm.h"
 #include "key.h"
+#ifdef D2D_SDL3
+#include "topdown.h"
+#endif
 #include "screens.h"
 #include "textures.h"
 #include "mouse.h"
@@ -845,6 +848,14 @@ void add_segment_edges(segment *seg)
 
 		if (segnum == Player_init[Player_num].segnum)
 			color = BM_XRGB(31, 0, 31);
+#ifdef D2D_SDL3
+		//The mine exit: bright green with a cross, never faded.
+		if (topdown_active() && seg->children[sn] == -2) {
+			color = BM_XRGB(0, 31, 8);
+			no_fade = 1;
+			is_grate = 1;
+		}
+#endif
 
 		if (color != 255)	{
 			// If they have a map powerup, draw unvisited areas in dark blue.
@@ -891,6 +902,19 @@ void add_unknown_segment_edges(segment *seg)
 
 }
 
+//Top-down: the exit is always on the map (it is hard to find from above).
+static int topdown_exit_seg(int s)
+{
+#ifdef D2D_SDL3
+	int sn;
+	if (topdown_active())
+		for (sn = 0; sn < MAX_SIDES_PER_SEGMENT; sn++)
+			if (Segments[s].children[sn] == -2)
+				return 1;
+#endif
+	return 0;
+}
+
 void automap_build_edge_list()
 {
 	int	i, e1, e2, s;
@@ -925,7 +949,7 @@ void automap_build_edge_list()
 #ifdef EDITOR
 			if (Segments[s].segnum != -1)
 #endif
-				if (Automap_visited[s]) {
+				if (Automap_visited[s] || topdown_exit_seg(s)) {
 					add_segment_edges(&Segments[s]);
 				}
 
@@ -1050,9 +1074,18 @@ void do_automap( int key_code )	{
 	gr_scale_printf(w * 0.125, h * 0.055, scale_factor, scale_factor, TXT_AUTOMAP);
 	gr_set_curfont(Gamefonts[GFONT_SMALL]);
 	gr_set_fontcolor(BM_XRGB(20, 20, 20), -1);
+#ifdef D2D_SDL3
+	if (topdown_active()) {
+		gr_scale_printf(w * 0.21875, h * 0.88, scale_factor, scale_factor, "LEFT/RIGHT (A/D, STICKS): SPIN");
+		gr_scale_printf(w * 0.21875, h * 0.92, scale_factor, scale_factor, "UP/DOWN (W/S), WHEEL: ZOOM");
+		gr_scale_printf(w * 0.21875, h * 0.96, scale_factor, scale_factor, "PAGE UP/DOWN, RIGHT STICK: TILT");
+	} else
+#endif
+	{
 	gr_scale_printf(w * 0.21875, h * 0.88, scale_factor, scale_factor, TXT_TURN_SHIP);
 	gr_scale_printf(w * 0.21875, h * 0.92, scale_factor, scale_factor, TXT_SLIDE_UPDOWN);
 	gr_scale_printf(w * 0.21875, h * 0.96, scale_factor, scale_factor, TXT_VIEWING_DISTANCE);
+	}
 
 	if ( Automap_background.bm_data )
 		free( Automap_background.bm_data );
@@ -1174,6 +1207,35 @@ void do_automap( int key_code )	{
 		}
 
 		ViewDist -= Controls.forward_thrust_time*ZOOM_SPEED_FACTOR;
+
+#ifdef D2D_SDL3
+		if (topdown_active()) {
+			/* Top-down play zeroes the flight controls, so the map has its own:
+			 * spin it like a turntable, zoom, tilt. */
+			float spin = 0, zoom = 0, tilt = 0, sx, sy, rx, ry;
+			int wheel;
+			if (keyd_pressed[KEY_LEFT] || keyd_pressed[KEY_A] || keyd_pressed[KEY_Q]) spin -= 1;
+			if (keyd_pressed[KEY_RIGHT] || keyd_pressed[KEY_D] || keyd_pressed[KEY_E]) spin += 1;
+			if (keyd_pressed[KEY_UP] || keyd_pressed[KEY_W] || keyd_pressed[KEY_PADPLUS]) zoom += 1;
+			if (keyd_pressed[KEY_DOWN] || keyd_pressed[KEY_S] || keyd_pressed[KEY_PADMINUS]) zoom -= 1;
+			if (keyd_pressed[KEY_PAGEUP]) tilt -= 1;
+			if (keyd_pressed[KEY_PAGEDOWN]) tilt += 1;
+			if (platform_gamepad_stick(0, &sx, &sy)) {
+				spin += sx;
+				zoom -= sy;
+			}
+			if (platform_gamepad_stick(1, &rx, &ry)) {
+				spin += rx;
+				tilt += ry;
+			}
+			wheel = platform_take_wheel();
+			tangles.h += (fixang) fixmul(fl2f(spin * 0.35f), FrameTime);
+			tangles.p += (fixang) fixmul(fl2f(tilt * 0.2f), FrameTime);
+			if (tangles.p < 0) tangles.p = 0;		/* level ... */
+			if (tangles.p > 16000) tangles.p = 16000;	/* ... to straight down */
+			ViewDist -= fixmul(fl2f(zoom), FrameTime) * 300 + wheel * i2f(20);
+		}
+#endif
 
 		tangles.p += fixdiv( Controls.pitch_time, ROT_SPEED_DIVISOR );
 		tangles.h  += fixdiv( Controls.heading_time, ROT_SPEED_DIVISOR );

@@ -23,6 +23,7 @@ bool platform_in_flight(void);			/* playing, not in a menu */
 void gamepad_handle_event(const union SDL_Event *ev);
 void gamepad_update(void);
 void gamepad_mouse_used(void);
+void gamepad_raw_key(int raw, bool down);
 int gamepad_take_zoom(void);
 
 #endif

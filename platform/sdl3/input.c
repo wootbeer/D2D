@@ -167,6 +167,10 @@ void platform_pump_events(void)
 				bool down = ev.type == SDL_EVENT_KEY_DOWN;
 				if (SDL_getenv("D2D_DEBUG_KEYS")) fprintf(stderr, "key %s sc=%d dos=0x%02x\n", down ? "down" : "up", (int) ev.key.scancode, sdl_to_dos[ev.key.scancode]);
 				key_handler(sdl_to_dos[ev.key.scancode], down);
+			} else if (!ev.key.repeat) {
+				/* no DOS key for it (a handheld's extra buttons): the
+				 * gamepad code can bind it */
+				gamepad_raw_key(ev.key.raw, ev.type == SDL_EVENT_KEY_DOWN);
 			}
 			break;
 		case SDL_EVENT_MOUSE_MOTION:
@@ -229,6 +233,13 @@ void platform_pump_events(void)
 				mouse_handler(x, y, ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN);
 			}
 			break;
+#ifdef __ANDROID__
+		case SDL_EVENT_DID_ENTER_FOREGROUND: {
+			extern int platform_resumed;
+			platform_resumed = 1;
+			break;
+		}
+#endif
 		case SDL_EVENT_WINDOW_FOCUS_LOST:
 			if (mouse_captured) {
 				SDL_SetWindowRelativeMouseMode(platform_window, false);

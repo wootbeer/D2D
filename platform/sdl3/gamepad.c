@@ -89,7 +89,14 @@ static float axis(SDL_Gamepad *p, SDL_GamepadAxis a)
 
 #define IN_LT	(SDL_GAMEPAD_BUTTON_COUNT + 0)	/* triggers count as inputs too */
 #define IN_RT	(SDL_GAMEPAD_BUTTON_COUNT + 1)
-#define IN_COUNT	(SDL_GAMEPAD_BUTTON_COUNT + 2)
+/* Buttons the controller mapping doesn't name -- the back paddles (M1/M2)
+ * of Android handhelds, say -- come as plain joystick buttons, or as key
+ * codes SDL doesn't know. Both can be bound too. */
+#define IN_JOY		(SDL_GAMEPAD_BUTTON_COUNT + 2)	/* joystick button n: IN_JOY + n */
+#define N_JOY		64
+#define IN_KEY		(IN_JOY + N_JOY)	/* unknown key, raw code n: IN_KEY + n */
+#define N_KEY		512
+#define IN_COUNT	(IN_KEY + N_KEY)
 #define UNBOUND	(-1)
 
 enum { ACT_FIRE1, ACT_FIRE2, ACT_FLARE, ACT_BOMB, ACT_NEXT1, ACT_PREV1, ACT_NEXT2,
@@ -121,6 +128,7 @@ static unsigned char act_key[ACT_COUNT];	/* key each action is holding */
 static bool act_was[ACT_COUNT];
 static bool tapped[IN_COUNT];		/* pressed since the last update */
 static int capture = -2;		/* remap: -2 off, -1 waiting, else the input */
+static bool raw_down[IN_COUNT];		/* IN_JOY and IN_KEY inputs held */
 
 static void binds_path(char *buf, size_t n)
 {
@@ -173,7 +181,8 @@ static void binds_save(void)
 		return;
 	}
 	fprintf(f, "# D2D gamepad buttons: action, two inputs (-1 none). Buttons are SDL\n"
-		"# gamepad button numbers; %d is the left trigger, %d the right.\n", IN_LT, IN_RT);
+		"# gamepad button numbers; %d is the left trigger, %d the right, %d+n\n"
+		"# joystick button n, %d+n key code n.\n", IN_LT, IN_RT, IN_JOY, IN_KEY);
 	for (a = 0; a < ACT_COUNT; a++)
 		fprintf(f, "%s %d %d\n", actions[a].id, bind[a][0], bind[a][1]);
 	fclose(f);
@@ -185,6 +194,10 @@ static bool input_down(SDL_Gamepad *p, int in)
 		return false;
 	if (tapped[in])
 		return true;
+	if (in >= IN_JOY)
+		return raw_down[in];
+	if (!p)
+		return false;
 	if (in == IN_LT)
 		return axis(p, SDL_GAMEPAD_AXIS_LEFT_TRIGGER) > TRIGGER_ON;
 	if (in == IN_RT)
@@ -260,6 +273,45 @@ static void button(int b, bool down)
 	press(&held_key[b], key);
 }
 
+/* Is joystick button b of this device one the gamepad mapping uses? */
+static bool joy_button_mapped(SDL_JoystickID which, int b)
+{
+	SDL_Gamepad *p = SDL_GetGamepadFromID(which);
+	SDL_GamepadBinding **binds;
+	int i, n = 0;
+	bool mapped = false;
+	if (!p)
+		return true;		/* not a pad we opened */
+	binds = SDL_GetGamepadBindings(p, &n);
+	for (i = 0; binds && i < n; i++)
+		if (binds[i]->input_type == SDL_GAMEPAD_BINDTYPE_BUTTON && binds[i]->input.button == b)
+			mapped = true;
+	SDL_free(binds);
+	return mapped;
+}
+
+/* An IN_JOY or IN_KEY input pressed or let go. */
+static void raw_input(int in, bool down)
+{
+	if (in < IN_JOY || in >= IN_COUNT)
+		return;
+	last_pad_use = SDL_GetTicks();
+	raw_down[in] = down;
+	if (capture == -1 && down) {
+		capture = in;
+		return;
+	}
+	if (down && capture == -2 && platform_in_flight())
+		tapped[in] = true;
+}
+
+/* A key SDL has no scancode for (input.c): bindable like a pad button. */
+void gamepad_raw_key(int raw, bool down)
+{
+	if (raw > 0 && raw < N_KEY)
+		raw_input(IN_KEY + raw, down);
+}
+
 void gamepad_handle_event(const SDL_Event *ev)
 {
 	int i;
@@ -290,6 +342,13 @@ void gamepad_handle_event(const SDL_Event *ev)
 		if (ev->gbutton.button < SDL_GAMEPAD_BUTTON_COUNT)
 			button(ev->gbutton.button, ev->type == SDL_EVENT_GAMEPAD_BUTTON_DOWN);
 		break;
+	case SDL_EVENT_JOYSTICK_BUTTON_DOWN:
+	case SDL_EVENT_JOYSTICK_BUTTON_UP:
+		/* only the buttons the pad's mapping leaves out (those arrive as
+		 * gamepad buttons above) */
+		if (ev->jbutton.button < N_JOY && !joy_button_mapped(ev->jbutton.which, ev->jbutton.button))
+			raw_input(IN_JOY + ev->jbutton.button, ev->jbutton.down);
+		break;
 	default:
 		break;
 	}
@@ -311,7 +370,7 @@ static void test_gamepad(bool flight)
 		SDL_INIT_INTERFACE(&desc);
 		desc.type = SDL_JOYSTICK_TYPE_GAMEPAD;
 		desc.naxes = SDL_GAMEPAD_AXIS_COUNT;
-		desc.nbuttons = SDL_GAMEPAD_BUTTON_COUNT;
+		desc.nbuttons = SDL_GAMEPAD_BUTTON_COUNT + 2;	/* two the mapping leaves out */
 		desc.name = "D2D test gamepad";
 		test_pad = SDL_AttachVirtualJoystick(&desc);
 	}
@@ -320,6 +379,11 @@ static void test_gamepad(bool flight)
 	/* D2D_TEST_GAMEPAD=capture: press Y while the remap prompt waits */
 	if (!SDL_strcmp(SDL_getenv("D2D_TEST_GAMEPAD"), "capture")) {
 		SDL_SetJoystickVirtualButton(j, SDL_GAMEPAD_BUTTON_NORTH, capture == -1);
+		return;
+	}
+	/* D2D_TEST_GAMEPAD=capture_raw: press an unmapped extra button instead */
+	if (!SDL_strcmp(SDL_getenv("D2D_TEST_GAMEPAD"), "capture_raw")) {
+		SDL_SetJoystickVirtualButton(j, SDL_GAMEPAD_BUTTON_COUNT + 1, capture == -1);
 		return;
 	}
 	SDL_SetJoystickVirtualAxis(j, SDL_GAMEPAD_AXIS_LEFTX, flight ? 32767 : 0);
@@ -359,8 +423,11 @@ void gamepad_update(void)
 		release_all();
 		was_flight = flight;
 	}
-	if (!p)
+	if (!p) {
+		if (flight && capture == -2)
+			flight_update(NULL);	/* raw keys still work */
 		return;
+	}
 
 	if (capture == -1) {		/* remap screen: a trigger pulled */
 		if (axis(p, SDL_GAMEPAD_AXIS_LEFT_TRIGGER) > 0.6f) capture = IN_LT;
@@ -473,8 +540,18 @@ const char *gamepad_input_name(int in)
 		"Left stick click", "Right stick click", "LB", "RB", "D-pad up", "D-pad down",
 		"D-pad left", "D-pad right", "Misc", "Paddle R1", "Paddle L1", "Paddle R2",
 		"Paddle L2", "Touchpad", "Misc 2", "Misc 3", "Misc 4", "Misc 5", "Misc 6" };
+	static char buf[4][24];
+	static int next;
 	if (in == IN_LT) return "LT";
 	if (in == IN_RT) return "RT";
+	if (in >= IN_JOY && in < IN_KEY || in >= IN_KEY && in < IN_COUNT) {
+		char *b = buf[next++ & 3];
+		if (in < IN_KEY)
+			snprintf(b, sizeof(buf[0]), "Button %d", in - IN_JOY);
+		else
+			snprintf(b, sizeof(buf[0]), "Key %d", in - IN_KEY);
+		return b;
+	}
 	if (in >= 0 && in < (int) SDL_arraysize(names) && in < SDL_GAMEPAD_BUTTON_COUNT)
 		return names[in];
 	return in < 0 ? "-" : "?";

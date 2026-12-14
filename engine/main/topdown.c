@@ -355,12 +355,29 @@ static int over_level(vms_vector *p)
 	return 0;
 }
 
-// Does going through this side lead somewhere off this level's footprint
-// within two segments (without coming back onto the level)?
-// Returns the first segment found off the footprint, or -1.
+// Does a segment have a floor -- a solid side facing down -- so the ship
+// could hover there? The upper part of a tall room has none (it is open to
+// the room below); a tunnel, a ledge or a floor above has.
+static int has_floor(int segnum)
+{
+	segment *seg = &Segments[segnum];
+	int side;
+	for (side = 0; side < MAX_SIDES_PER_SEGMENT; side++)
+		if (side_dir_y(segnum, side) == 2 && !side_passable(seg, side))
+			return 1;
+	return 0;
+}
+
+// Does going through this side lead somewhere else: off this level's
+// footprint, or to another floor (a tunnel crossing above, a balcony, the
+// top of a shaft)? The search runs up through the open part of a tall room
+// and up shafts, so the ways out of the ceiling are found from the bottom
+// floor too. Returns the first such segment found, or -1.
+#define LEADS_DEPTH	10
+#define LEADS_QUEUE	512
 static int leads_elsewhere(int child)
 {
-	static short q[64], depth[64];
+	static short q[LEADS_QUEUE], depth[LEADS_QUEUE];
 	static unsigned char seen[MAX_SEGMENTS];
 	int head = 0, tail = 0, found = -1, side;
 
@@ -371,15 +388,17 @@ static int leads_elsewhere(int child)
 		segment *seg = &Segments[sn];
 		vms_vector c;
 		compute_segment_center(&c, seg);
-		if (!over_level(&c)) {
+		if ((d <= 2 && !over_level(&c)) || has_floor(sn)) {
 			found = sn;
 			break;
 		}
-		if (d >= 2)		// only openings right next to the new area
+		if (d >= LEADS_DEPTH)
 			continue;
-		for (side = 0; side < MAX_SIDES_PER_SEGMENT && tail < 64; side++) {
+		for (side = 0; side < MAX_SIDES_PER_SEGMENT && tail < LEADS_QUEUE; side++) {
 			int ch = seg->children[side];
 			if (ch < 0 || seen[ch] || on_level[ch] || !side_passable(seg, side))
+				continue;
+			if (side_dir_y(sn, side) == 2)	// not back down into the room
 				continue;
 			seen[ch] = 1;
 			q[tail] = ch; depth[tail++] = d + 1;
@@ -517,6 +536,32 @@ void topdown_flying_controls(object *obj)
 	}
 	if ((obj->type != OBJ_PLAYER) || (obj->id != Player_num))
 		return;
+
+	if (getenv("D2D_TD_MARKSTATS")) {	// Testing: count marked ways up from every segment
+		static int done = 0;
+		if (!done) {
+			int sn, side, segs = 0, sides = 0, keep = obj->segnum;
+			vms_vector c;
+			done = 1;
+			for (sn = 0; sn <= Highest_segment_index; sn++) {
+				int any = 0;
+				obj->segnum = sn;
+				for (side = 0; side < MAX_SIDES_PER_SEGMENT; side++)
+					if (topdown_marker_dir(sn, side, &c, NULL) == 1) {
+						sides++;
+						any = 1;
+					}
+				segs += any;
+				for (side = 0; side < MAX_SIDES_PER_SEGMENT; side++)
+					if (Segments[sn].children[side] == -2)
+						fprintf(stderr, "exit seg %d side %d\n", sn, side);
+				if (Segments[sn].special)
+					fprintf(stderr, "special seg %d: %d\n", sn, Segments[sn].special);
+			}
+			obj->segnum = keep;
+			fprintf(stderr, "markstats: %d segments of %d have a way up, %d sides\n", segs, Highest_segment_index + 1, sides);
+		}
+	}
 
 	{	// Testing: D2D_TD_WARP=<segment> starts the ship in that segment.
 		static int warped = 0;

@@ -34,9 +34,11 @@ static GLenum Last_frame_format = GL_RGB;
  * port asked EGL to keep the frame (EGL_BUFFER_PRESERVED); do the same where
  * the GPU allows it, else copy the frame and put it back (save/restore_frame).
  * Checked every frame: the surface is recreated after the app is paused. */
+static EGLSurface checked = EGL_NO_SURFACE;
+int platform_resumed = 0;		/* set by input.c: back from the background */
+
 static int frame_preserved(void)
 {
-	static EGLSurface checked = EGL_NO_SURFACE;
 	static int preserved = 0;
 	EGLDisplay dpy = eglGetCurrentDisplay();
 	EGLSurface surf = eglGetCurrentSurface(EGL_DRAW);
@@ -219,6 +221,12 @@ void showRenderBuffer(void)
 		platform_log("600 frames shown");
 	maybe_screenshot();
 	if (frame_preserved()) {
+#ifdef __ANDROID__
+		/* Menus draw only what changes. Keep a copy, for when the surface
+		 * is replaced (the app was paused, the phone slept). */
+		if (!platform_in_flight())
+			save_frame();
+#endif
 		SDL_GL_SwapWindow(platform_window);
 	} else {
 		save_frame();
@@ -228,4 +236,28 @@ void showRenderBuffer(void)
 	can_save_screen = !can_save_screen;
 	input_end_frame();
 	platform_pump_events();
+#ifdef __ANDROID__
+	/* Back from a pause on a new, empty surface: put the last frame back,
+	 * or a menu waiting for input would stay black. */
+	{
+		static EGLSurface last_surf = EGL_NO_SURFACE;
+		EGLSurface surf = eglGetCurrentSurface(EGL_DRAW);
+		if (surf != EGL_NO_SURFACE) {
+			if ((last_surf != EGL_NO_SURFACE && surf != last_surf) || platform_resumed) {
+				platform_log("new surface after a pause: redrawing the last frame");
+				platform_resumed = 0;
+				checked = EGL_NO_SURFACE;	/* (it may have the old one's handle) */
+				restore_frame();
+				/* and the Descent-Android cue for a menu to redraw everything
+				 * (newmenu.c: a tap at -1,-1) */
+				if (!platform_in_flight()) {
+					extern void mouse_handler(short x, short y, bool down);
+					mouse_handler(-1, -1, true);
+					mouse_handler(-1, -1, false);
+				}
+			}
+			last_surf = surf;
+		}
+	}
+#endif
 }

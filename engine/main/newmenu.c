@@ -1468,6 +1468,13 @@ int newmenu_do3( char * title, char * subtitle, int nitems, newmenu_item * item,
 //		if ( (nmenus<2) && (k>0) && (nothers==0) )
 //			done=1;
 	
+#ifdef D2D_SDL3
+		// Enter (and the gamepad's A, which sends Enter) toggles a checkbox or radio
+		// button, as Space does; it used to close the menu with nothing changed.
+		if (k == KEY_ENTER && choice > -1 &&
+			(item[choice].type == NM_TYPE_CHECK || item[choice].type == NM_TYPE_RADIO))
+			k = KEY_SPACEBAR;
+#endif
 		switch( k )	{
 		case KEY_TAB + KEY_SHIFTED:
 		case KEY_UP:

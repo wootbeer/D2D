@@ -460,6 +460,9 @@ static char rcsid[] = "$Id: collide.c 2.5 1995/07/26 12:07:46 john Exp $";
 #endif
 
 #include "collide.h"
+#ifdef D2D_SDL3
+#include "topdown.h"
+#endif
 
 int Ugly_robot_cheat = 0;
 int Ugly_robot_texture = 0;
@@ -1072,6 +1075,20 @@ void collide_robot_and_player( object * robot, object * player, vms_vector *coll
 #else
 	digi_link_sound_to_pos( SOUND_ROBOT_HIT_PLAYER, player->segnum, 0, collision_point, 0, F1_0 );
 #endif
+#ifdef D2D_SDL3
+	//In top-down the ship can't dodge up or down, so a robot that keeps
+	//pressing in (lifters) hit for force damage on every frame of contact.
+	//Let it hurt at most once a second per robot.
+	if (topdown_active() && player->id == Player_num) {
+		static fix last_dmg[MAX_OBJECTS];
+		int rnum = robot - Objects;
+		int dmg = GameTime - last_dmg[rnum] >= F1_0 || GameTime < last_dmg[rnum];
+		if (dmg)
+			last_dmg[rnum] = GameTime;
+		bump_two_objects(robot, player, dmg);
+		return;
+	}
+#endif
 	bump_two_objects(robot, player, 1);
 	return; 
 }
@@ -1672,6 +1689,17 @@ void collide_player_and_nasty_robot( object * player, object * robot, vms_vector
 
 	bump_two_objects(player, robot, 0);	//no damage from bump
 
+#ifdef D2D_SDL3
+	//Top-down: claws hit half as hard and at most once a second per robot.
+	if (topdown_active()) {
+		static fix last_hit[MAX_OBJECTS];
+		int rnum = robot - Objects;
+		if (GameTime - last_hit[rnum] < F1_0 && GameTime >= last_hit[rnum])
+			return;
+		last_hit[rnum] = GameTime;
+		apply_damage_to_player( player, robot, F1_0*(Difficulty_level+1)/2);
+	} else
+#endif
 	apply_damage_to_player( player, robot, F1_0*(Difficulty_level+1));
 
 	return; 

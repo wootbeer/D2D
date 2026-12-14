@@ -2194,6 +2194,78 @@ static int td_far_first(const void *a, const void *b)
 static td_item td_segs[MAX_RENDER_SEGS];
 static td_item td_objs[MAX_OBJECTS];
 
+//Draw a glowing polygon over the level (world coordinates), added on top of
+//what is there. Used to light up floors: energy centres, exits.
+void td_glow_poly(int nv, vms_vector *v, float r, float g, float b, float a)
+{
+	GLfloat verts[3 * 8];
+	g3s_point p;
+	int i;
+	if (nv > 8)
+		nv = 8;
+	for (i = 0; i < nv; i++) {
+		g3_rotate_point(&p, &v[i]);
+		verts[i * 3] = f2fl(p.p3_vec.x);
+		verts[i * 3 + 1] = f2fl(p.p3_vec.y);
+		verts[i * 3 + 2] = -f2fl(p.p3_vec.z);
+	}
+	glDisable(GL_TEXTURE_2D);
+	glDepthMask(GL_FALSE);
+	glBlendFunc(GL_SRC_ALPHA, GL_ONE);
+	glEnableClientState(GL_VERTEX_ARRAY);
+	glVertexPointer(3, GL_FLOAT, 0, verts);
+	glColor4f(r, g, b, a);
+	glDrawArrays(GL_TRIANGLE_FAN, 0, nv);
+	glDisableClientState(GL_VERTEX_ARRAY);
+	glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+	glDepthMask(GL_TRUE);
+}
+
+//Glow on the floor (the solid sides facing down) of a segment.
+static void td_glow_floor(int segnum, float r, float g, float b, float a)
+{
+	segment *seg = &Segments[segnum];
+	int side, i;
+	for (side = 0; side < MAX_SIDES_PER_SEGMENT; side++) {
+		vms_vector v[4], n;
+		if (seg->children[side] >= 0)
+			continue;
+		n = seg->sides[side].normals[0];
+		if (n.y < F1_0 / 2)		//not facing up into the segment
+			continue;
+		for (i = 0; i < 4; i++)
+			v[i] = Vertices[seg->verts[Side_to_verts[side][i]]];
+		td_glow_poly(4, v, r, g, b, a);
+	}
+}
+
+//Lit floors: energy centres (Descent shows them by their walls, which the
+//top-down view cuts away).
+static void td_floor_glows(int n_segs)
+{
+	int i;
+	float pulse = 0.5f + 0.5f * sinf(f2fl(GameTime) * 3.0f);
+	for (i = 0; i < n_segs; i++) {
+		int sn = td_segs[i].num;
+		segment *seg = &Segments[sn];
+		int side, k;
+		if (seg->special == SEGMENT_IS_FUELCEN)
+			td_glow_floor(sn, 1.0f, 0.5f, 0.05f, 0.3f + 0.25f * pulse);
+		//The mine exit: its tunnel floor and the exit door itself glow green,
+		//brighter once the reactor is gone and it is time to leave.
+		for (side = 0; side < MAX_SIDES_PER_SEGMENT; side++)
+			if (seg->children[side] == -2) {
+				vms_vector v[4];
+				float a = Fuelcen_control_center_destroyed ? 0.35f + 0.3f * pulse : 0.15f + 0.12f * pulse;
+				for (k = 0; k < 4; k++)
+					v[k] = Vertices[seg->verts[Side_to_verts[side][k]]];
+				td_glow_poly(4, v, 0.1f, 1.0f, 0.3f, a + 0.2f);
+				td_glow_floor(sn, 0.1f, 1.0f, 0.3f, a);
+				break;
+			}
+	}
+}
+
 void topdown_render_frame(fix eye_offset)
 {
 	object *ship = ConsoleObject;		//(Viewer is the death camera while dying)
@@ -2329,6 +2401,7 @@ void topdown_render_frame(fix eye_offset)
 	for (i = 0; i < n_segs; i++)
 		render_segment(td_segs[i].num);
 	Topdown_rendering = 0;
+	td_floor_glows(n_segs);
 
 	//--- objects near the ship, far to near, the ship included. Robots,
 	//--- shots and pickups above the cut (or deep below) would be clipped
@@ -2443,6 +2516,9 @@ void topdown_render_frame(fix eye_offset)
 			Topdown_num_markers++;
 		}
 	}
+
+	if (getenv("D2D_DEBUG_TOPDOWN") && (FrameCount % 100) == 0)
+		fprintf(stderr, "td: seg %d markers %d\n", ship->segnum, Topdown_num_markers);
 
 	//--- remember where the ship is on screen, for mouse aiming
 	g3_rotate_point(&pt, &ship->pos);
